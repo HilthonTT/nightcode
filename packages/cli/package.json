@@ -11,11 +11,13 @@
     "@types/react": "^19.2.17"
   },
   "peerDependencies": {
-    "typescript": "^5"
+    "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@opentui/core": "^0.4.2",
-    "@opentui/react": "^0.4.2",
-    "react": "^19.2.6"
+    "@opentui/core": "^0.4.3",
+    "@opentui/react": "^0.4.3",
+    "opentui-spinner": "^0.0.7",
+    "react": "^19.2.7",
+    "react-router": "^8.1.0"
   }
 }
