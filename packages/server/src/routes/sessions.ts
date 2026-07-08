@@ -3,8 +3,8 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { findSupportedChatModel } from "@nightcode/shared";
-import { db } from "@nightcode/database";
-import { Role, Mode, MessageStatus } from "@nightcode/database/enums";
+import { db } from "@nightcode/database/client";
+import { Role, Mode, MessageStatus } from "@nightcode/database";
 
 const createSessionSchema = z.object({
   title: z.string(),

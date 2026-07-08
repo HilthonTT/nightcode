@@ -11,7 +11,7 @@ type SupportedChatModelDefinition = {
   pricing: ModelPricing;
 };
 
-export const SUPPORTED_CHAT_MODELS: readonly SupportedChatModelDefinition[] = [
+export const SUPPORTED_CHAT_MODELS = [
   {
     id: "claude-sonnet-4-6",
     provider: "anthropic",
