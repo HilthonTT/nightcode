@@ -1,5 +1,6 @@
 import type { KeyBinding } from "@opentui/core";
 import { useRenderer } from "@opentui/react";
+import { useNavigate } from "react-router";
 import { useRef, useCallback, useEffect } from "react";
 import type { TextareaRenderable } from "@opentui/core";
 import { EmptyBorder } from "./border";
@@ -30,6 +31,7 @@ export function InputBar({ onSubmit, disabled }: Props) {
   const renderer = useRenderer();
   const toast = useToast();
   const dialog = useDialog();
+  const navigate = useNavigate();
   const { colors } = useTheme();
   const { isTopLayer, setResponder } = useKeyboardLayer();
 
@@ -102,12 +104,13 @@ export function InputBar({ onSubmit, disabled }: Props) {
           exit: () => renderer.destroy(),
           toast,
           dialog,
+          navigate,
         });
       } else {
         textarea.insertText(command.value + " ");
       }
     },
-    [renderer, toast, dialog],
+    [renderer, toast, dialog, navigate],
   );
 
   onSubmitRef.current = () => {
