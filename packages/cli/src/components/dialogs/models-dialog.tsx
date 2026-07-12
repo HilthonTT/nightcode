@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import { useDialog } from "../../providers/dialog";
 import { DialogSearchList } from "../dialog-search-list";
-import { Mode } from "@nightcode/database";
 import type { SupportedChatModelId } from "@nightcode/shared";
 
 type Props = {
