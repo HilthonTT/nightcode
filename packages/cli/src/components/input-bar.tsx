@@ -1,5 +1,5 @@
 import type { KeyBinding } from "@opentui/core";
-import { useRenderer } from "@opentui/react";
+import { useRenderer, useKeyboard } from "@opentui/react";
 import { useNavigate } from "react-router";
 import { useRef, useCallback, useEffect } from "react";
 import type { TextareaRenderable } from "@opentui/core";
@@ -12,6 +12,8 @@ import { useToast } from "../providers/toast";
 import { useKeyboardLayer } from "../providers/keyboard-layer";
 import { useDialog } from "../providers/dialog";
 import { useTheme } from "../providers/theme";
+import { usePromptConfig } from "../providers/prompt-config";
+import { Mode } from "@nightcode/database";
 
 type Props = {
   onSubmit: (text: string) => void;
@@ -34,6 +36,7 @@ export function InputBar({ onSubmit, disabled }: Props) {
   const navigate = useNavigate();
   const { colors } = useTheme();
   const { isTopLayer, setResponder } = useKeyboardLayer();
+  const { mode, toggleMode, setMode, setModel } = usePromptConfig();
 
   const {
     showCommandMenu,
@@ -105,12 +108,15 @@ export function InputBar({ onSubmit, disabled }: Props) {
           toast,
           dialog,
           navigate,
+          mode,
+          setMode,
+          setModel,
         });
       } else {
         textarea.insertText(command.value + " ");
       }
     },
-    [renderer, toast, dialog, navigate],
+    [renderer, toast, dialog, navigate, mode, setMode, setModel],
   );
 
   onSubmitRef.current = () => {
@@ -126,6 +132,21 @@ export function InputBar({ onSubmit, disabled }: Props) {
 
     handleSubmit();
   };
+
+  useKeyboard((key) => {
+    if (disabled) {
+      return;
+    }
+
+    if (!isTopLayer("base")) {
+      return;
+    }
+
+    if (key.name === "tab") {
+      key.preventDefault();
+      toggleMode();
+    }
+  });
 
   // Register the base layer response for ctrl+c dismissal
   useEffect(() => {
@@ -150,7 +171,7 @@ export function InputBar({ onSubmit, disabled }: Props) {
     <box width="100%" alignItems="center">
       <box
         border={["left"]}
-        borderColor={colors.primary}
+        borderColor={mode === Mode.BUILD ? colors.primary : colors.planMode}
         customBorderChars={{
           ...EmptyBorder,
           vertical: "┃",
