@@ -1,4 +1,4 @@
-import { resolve, relative } from "path";
+import { resolve } from "path";
 import { readFile } from "fs/promises";
 import { tool } from "ai";
 import { z } from "zod";
@@ -14,14 +14,6 @@ export function createReadFileTool(cwd: string) {
     }),
     execute: async ({ path }) => {
       const resolved = resolve(cwd, path);
-      const rel = relative(cwd, resolved);
-
-      if (
-        !rel.startsWith("..") ||
-        (resolve(resolved) !== resolved && rel.startsWith(".."))
-      ) {
-        return { error: "Path is outside the project directory" };
-      }
 
       if (!resolved.startsWith(cwd)) {
         return { error: "Path is outside the project directory" };

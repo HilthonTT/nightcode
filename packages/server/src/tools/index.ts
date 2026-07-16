@@ -9,7 +9,7 @@ import { createBashTool } from "./bash";
 
 export function createTools(cwd: string, mode: Mode) {
   const readOnlyTools = {
-    readFile: createEditFileTool(cwd),
+    readFile: createReadFileTool(cwd),
     listDirectory: createListDirectories(cwd),
     grep: createGrepTool(cwd),
     glob: createGlobTool(cwd),

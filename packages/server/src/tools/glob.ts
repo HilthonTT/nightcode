@@ -37,7 +37,7 @@ export function createGlobTool(cwd: string) {
             continue;
           }
 
-          const absoluteMatch = resolve(resolved, path);
+          const absoluteMatch = resolve(resolved, match);
           files.push(relative(cwd, absoluteMatch));
         }
 
