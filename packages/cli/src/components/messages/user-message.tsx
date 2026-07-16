@@ -1,23 +1,25 @@
+import { Mode } from "@nightcode/database";
 import { useTheme } from "../../providers/theme";
 import { EmptyBorder } from "../border";
 
 type Props = {
   message: string;
+  mode: Mode;
 };
 
-export function UserMessage({ message }: Props) {
+export function UserMessage({ message, mode }: Props) {
   const { colors } = useTheme();
 
   return (
     <box width="100%" alignItems="center">
       <box
         border={["left"]}
+        borderColor={mode === Mode.PLAN ? colors.planMode : colors.primary}
         customBorderChars={{
           ...EmptyBorder,
           vertical: "┃",
           bottomLeft: "╹",
         }}
-        borderColor={colors.primary}
         width="100%"
       >
         <box
