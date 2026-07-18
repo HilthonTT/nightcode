@@ -11,17 +11,18 @@
     "postinstall": "bun run --cwd ../database db:generate"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.9",
-    "@ai-sdk/openai": "^4.0.8",
-    "@ai-sdk/provider-utils": "^5.0.10",
+    "@ai-sdk/anthropic": "^4.0.16",
+    "@ai-sdk/openai": "^4.0.16",
+    "@ai-sdk/provider-utils": "^5.0.11",
+    "@clerk/backend": "^3.11.7",
     "@hono/zod-validator": "^0.8.0",
     "@nightcode/database": "workspace:*",
     "@nightcode/shared": "workspace:*",
-    "@sentry/bun": "^10.64.0",
-    "@sentry/hono": "^10.64.0",
-    "ai": "^7.0.17",
+    "@sentry/bun": "^10.66.0",
+    "@sentry/hono": "^10.66.0",
+    "ai": "^7.0.31",
     "dotenv": "^17.4.2",
-    "hono": "^4.12.27",
+    "hono": "^4.12.30",
     "zod": "^4.4.3"
   }
 }
