@@ -2,7 +2,11 @@ import { Hono } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { streamText as aiStreamText, stepCountIs } from "ai";
+import {
+  streamText as aiStreamText,
+  stepCountIs,
+  type LanguageModelUsage,
+} from "ai";
 import { db } from "@nightcode/database/client";
 import { Mode, MessageStatus } from "@nightcode/database";
 import {
@@ -16,6 +20,9 @@ import { buildSystemPrompt } from "../system-prompt";
 import { isSupportedChatModel, resolveChatModel } from "../lib/models";
 import type { Prisma } from "@nightcode/database";
 import type { AuthenticatedEnv } from "../middleware/require-auth";
+import { requireCreditsBalance } from "../middleware/require-credits-balance";
+import { calculateCreditsForUsage } from "../lib/credits";
+import { ingestAiUsage } from "../lib/polar";
 
 const submitSchema = z.object({
   content: z.string(),
@@ -74,18 +81,27 @@ function getResumableUserMessage(
 type StreamParams = {
   sessionId: string;
   model: string;
+  userId: string;
   cwd: string | null;
   history: { role: "user" | "assistant"; content: string }[];
   mode: Mode;
   abortController: AbortController;
 };
 
+type IngestUsageForMessageParams = {
+  messageId: string;
+  status: "complete" | "interrupted";
+};
+
 async function streamAIResponse(stream: SSEStreamingApi, params: StreamParams) {
-  const { sessionId, mode, cwd, history, model, abortController } = params;
+  const { sessionId, userId, mode, cwd, history, model, abortController } =
+    params;
   const startTime = Date.now();
   const tools = cwd ? createTools(cwd, mode) : undefined;
   const parts: MessagePart[] = [];
   const resolvedModel = resolveChatModel(model);
+
+  let completedUsage: LanguageModelUsage | null = null;
 
   const persistInterruptedMessage = async () => {
     const fullText = parts
@@ -101,7 +117,7 @@ async function streamAIResponse(stream: SSEStreamingApi, params: StreamParams) {
     const validatedParts: Prisma.InputJsonValue | undefined =
       parts.length > 0 ? messagePartsSchema.parse(parts) : undefined;
 
-    await db.message.create({
+    return db.message.create({
       data: {
         sessionId,
         role: "ASSISTANT",
@@ -115,6 +131,48 @@ async function streamAIResponse(stream: SSEStreamingApi, params: StreamParams) {
     });
   };
 
+  const ingestUsageForMessage = async ({
+    messageId,
+    status,
+  }: IngestUsageForMessageParams) => {
+    if (!completedUsage) {
+      return;
+    }
+
+    try {
+      const billableUsage = calculateCreditsForUsage({
+        provider: resolvedModel.provider,
+        model: resolvedModel.modelId,
+        usage: completedUsage,
+      });
+
+      await ingestAiUsage({
+        externalCustomerId: userId,
+        eventId: `chat-message:${messageId}`,
+        credits: billableUsage.credits,
+      });
+    } catch (error) {
+      console.error("Failed to ingest Polar AI usage for chat message", {
+        error,
+        sessionId,
+        messageId,
+        userId,
+      });
+    }
+  };
+
+  const persistInterruptedMessageAndUsage = async () => {
+    const interruptedMessage = await persistInterruptedMessage();
+    if (!interruptedMessage) {
+      return;
+    }
+
+    await ingestUsageForMessage({
+      messageId: interruptedMessage.id,
+      status: "interrupted",
+    });
+  };
+
   try {
     const result = aiStreamText({
       model: resolvedModel.model,
@@ -124,6 +182,9 @@ async function streamAIResponse(stream: SSEStreamingApi, params: StreamParams) {
       stopWhen: tools ? stepCountIs(50) : undefined,
       abortSignal: abortController.signal,
       providerOptions: resolvedModel.providerOptions,
+      onEnd(event) {
+        completedUsage = event.usage;
+      },
     });
 
     for await (const part of result.stream) {
@@ -209,7 +270,7 @@ async function streamAIResponse(stream: SSEStreamingApi, params: StreamParams) {
     }
 
     if (stream.aborted || abortController.signal.aborted) {
-      await persistInterruptedMessage();
+      await persistInterruptedMessageAndUsage();
       return;
     }
 
@@ -235,6 +296,11 @@ async function streamAIResponse(stream: SSEStreamingApi, params: StreamParams) {
       },
     });
 
+    await ingestUsageForMessage({
+      messageId: assistantMessage.id,
+      status: "complete",
+    });
+
     const doneEvent: ChatStreamEvent = {
       type: "done",
       messageId: assistantMessage.id,
@@ -247,7 +313,7 @@ async function streamAIResponse(stream: SSEStreamingApi, params: StreamParams) {
     });
   } catch (error) {
     if (abortController.signal.aborted) {
-      await persistInterruptedMessage();
+      await persistInterruptedMessageAndUsage();
       return;
     }
 
@@ -282,7 +348,13 @@ const app = new Hono<AuthenticatedEnv>()
         id: sessionId,
         userId,
       },
-      include: { messages: { orderBy: { createdAt: "asc" } } },
+      include: {
+        messages: {
+          orderBy: {
+            createdAt: "asc",
+          },
+        },
+      },
     });
 
     if (!session) {
@@ -322,6 +394,7 @@ const app = new Hono<AuthenticatedEnv>()
           try {
             await streamAIResponse(stream, {
               sessionId,
+              userId,
               model: resumableMessage.model,
               cwd: session.cwd,
               history,
@@ -349,7 +422,7 @@ const app = new Hono<AuthenticatedEnv>()
       throw error;
     }
   })
-  .post("/:sessionId", submitValidator, async (c) => {
+  .post("/:sessionId", requireCreditsBalance, submitValidator, async (c) => {
     const sessionId = c.req.param("sessionId");
     const userId = c.get("userId");
 
@@ -358,7 +431,13 @@ const app = new Hono<AuthenticatedEnv>()
         id: sessionId,
         userId,
       },
-      include: { messages: { orderBy: { createdAt: "asc" } } },
+      include: {
+        messages: {
+          orderBy: {
+            createdAt: "asc",
+          },
+        },
+      },
     });
 
     if (!session) {
@@ -398,6 +477,7 @@ const app = new Hono<AuthenticatedEnv>()
 
         await streamAIResponse(stream, {
           sessionId,
+          userId,
           model: data.model,
           history,
           cwd: session.cwd,
