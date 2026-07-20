@@ -2,6 +2,7 @@ import { createMiddleware } from "hono/factory";
 import { authenticateOAuthRequest } from "../lib/auth";
 
 export type AuthenticatedEnv = {
+  Bindings?: object;
   Variables: {
     userId: string;
   };

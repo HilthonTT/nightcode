@@ -1,5 +1,5 @@
 import { TextAttributes } from "@opentui/core";
-import { Mode } from "@nightcode/database";
+import { Mode } from "@nightcode/shared";
 import { useTheme } from "../providers/theme";
 import { usePromptConfig } from "../providers/prompt-config";
 
