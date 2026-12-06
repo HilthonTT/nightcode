@@ -1,21 +1,28 @@
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/react";
-import { type ReactNode, useState } from "react";
+import { useTerminalDimensions } from "@opentui/react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useListSelection } from "../hooks/use-list-selection";
 import { Layer, useKeyboardLayer, useTheme } from "../providers";
+import { DIALOG_CHROME_ROWS } from "../providers/dialog";
 
-const MAX_VISIBLE_ITEMS = 6;
+const DEFAULT_MAX_VISIBLE_ITEMS = 6;
+/** Rows the list itself adds above the items: search input + gap. */
+const LIST_CHROME_ROWS = 2;
+/** Hovering previews an item only after the pointer rests this long. */
+const HOVER_PREVIEW_DELAY_MS = 150;
 
 type DialogSearchListProps<T> = {
   items: readonly T[];
   onSelect: (item: T) => void;
-  /** Called when the highlighted item changes (arrow keys, hover, filtering). */
+  /** Called when the highlighted item changes (arrow keys, filtering, resting hover). */
   onHighlight?: (item: T) => void;
   filterFn: (item: T, query: string) => boolean;
   renderItem: (item: T, isSelected: boolean) => ReactNode;
   getKey: (item: T) => string;
-  /** Item highlighted when the list first opens. */
-  initialItem?: T;
+  /** Key (see `getKey`) of the item highlighted when the list first opens. */
+  initialKey?: string;
+  /** Upper bound on visible rows; fewer are shown on short terminals. */
+  maxVisibleItems?: number;
   placeholder?: string;
   emptyText?: string;
 };
@@ -28,71 +35,115 @@ export function DialogSearchList<T>({
   filterFn,
   renderItem,
   getKey,
-  initialItem,
+  initialKey,
+  maxVisibleItems = DEFAULT_MAX_VISIBLE_ITEMS,
   placeholder = "Search",
   emptyText = "No results",
 }: DialogSearchListProps<T>) {
   const [query, setQuery] = useState("");
   const { isTopLayer } = useKeyboardLayer();
   const { colors } = useTheme();
-  const active = isTopLayer(Layer.Dialog);
+  const { height } = useTerminalDimensions();
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const filtered = query
-    ? items.filter((item) => filterFn(item, query))
-    : items;
+  const filtered = useMemo(
+    () => filterItems(items, filterFn, query),
+    [items, filterFn, query],
+  );
+
+  const [initialIndex] = useState(() => {
+    const index = items.findIndex((item) => getKey(item) === initialKey);
+    return Math.max(0, index);
+  });
+
+  const highlight = (index: number) => {
+    const item = filtered[index];
+    if (item) {
+      onHighlight?.(item);
+    }
+  };
+
+  const cancelHoverPreview = () => {
+    if (hoverTimer.current) {
+      clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+  };
+  useEffect(
+    () => () => {
+      // Never fire a preview after the list is gone.
+      if (hoverTimer.current) {
+        clearTimeout(hoverTimer.current);
+      }
+    },
+    [],
+  );
 
   const { selectedIndex, scrollRef, rowId, select, reset } = useListSelection({
     count: filtered.length,
-    active,
-    initialIndex: initialItem ? Math.max(0, items.indexOf(initialItem)) : 0,
-    onHighlight: (index) => {
-      const item = filtered[index];
-      if (item) {
-        onHighlight?.(item);
-      }
+    layer: Layer.Dialog,
+    initialIndex,
+    onKeyboardMove: (index) => {
+      cancelHoverPreview();
+      highlight(index);
     },
   });
 
   const handleQueryChange = (value: string) => {
     setQuery(value);
     reset();
-    const nextFiltered = value
-      ? items.filter((item) => filterFn(item, value))
-      : items;
-    const first = nextFiltered[0];
+    cancelHoverPreview();
+    // A new filter highlights its first match.
+    const first = filterItems(items, filterFn, value)[0];
     if (first) {
       onHighlight?.(first);
     }
   };
 
-  useKeyboard((key) => {
-    if (!active || (key.name !== "return" && key.name !== "enter")) {
+  const handleHover = (index: number) => {
+    if (index === selectedIndex) {
       return;
     }
-    key.preventDefault();
+    select(index);
+    cancelHoverPreview();
+    hoverTimer.current = setTimeout(
+      () => highlight(index),
+      HOVER_PREVIEW_DELAY_MS,
+    );
+  };
+
+  const handleSubmit = () => {
     const item = filtered[selectedIndex];
     if (item) {
+      cancelHoverPreview();
       onSelect(item);
     }
-  });
+  };
+
+  const visibleRows = Math.max(
+    1,
+    Math.min(
+      filtered.length,
+      maxVisibleItems,
+      height - DIALOG_CHROME_ROWS - LIST_CHROME_ROWS,
+    ),
+  );
 
   return (
     <box flexDirection="column" gap={1}>
       <input
         placeholder={placeholder}
-        focused={active}
+        focused={isTopLayer(Layer.Dialog)}
         textColor={colors.text}
         onInput={handleQueryChange}
+        onSubmit={handleSubmit}
       />
       {filtered.length === 0 ? (
         <text fg={colors.textMuted} attributes={TextAttributes.DIM}>
           {emptyText}
         </text>
       ) : (
-        <scrollbox
-          ref={scrollRef}
-          height={Math.min(filtered.length, MAX_VISIBLE_ITEMS)}
-        >
+        <scrollbox ref={scrollRef} height={visibleRows}>
           {filtered.map((item, i) => {
             const isSelected = i === selectedIndex;
             return (
@@ -103,12 +154,11 @@ export function DialogSearchList<T>({
                 height={1}
                 overflow="hidden"
                 backgroundColor={isSelected ? colors.selection : undefined}
-                onMouseMove={() => {
-                  if (i !== selectedIndex) {
-                    select(i);
-                  }
+                onMouseMove={() => handleHover(i)}
+                onMouseDown={() => {
+                  cancelHoverPreview();
+                  onSelect(item);
                 }}
-                onMouseDown={() => onSelect(item)}
               >
                 {renderItem(item, isSelected)}
               </box>
@@ -118,4 +168,12 @@ export function DialogSearchList<T>({
       )}
     </box>
   );
+}
+
+function filterItems<T>(
+  items: readonly T[],
+  filterFn: (item: T, query: string) => boolean,
+  query: string,
+): readonly T[] {
+  return query ? items.filter((item) => filterFn(item, query)) : items;
 }

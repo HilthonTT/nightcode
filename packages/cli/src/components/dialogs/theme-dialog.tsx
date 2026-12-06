@@ -3,6 +3,10 @@ import { useDialog, useTheme } from "../../providers";
 import { THEMES, type Theme } from "../../theme";
 import { DialogSearchList } from "../dialog-search-list";
 
+const matchesTheme = (theme: Theme, query: string) =>
+  theme.name.toLowerCase().includes(query.toLowerCase());
+const themeKey = (theme: Theme) => theme.name;
+
 /**
  * Theme picker. Highlighting a theme previews it live; Enter/click keeps it,
  * and dismissing the dialog restores the theme that was active before.
@@ -31,12 +35,10 @@ export function ThemeDialog() {
   return (
     <DialogSearchList
       items={THEMES}
-      initialItem={originalTheme}
+      initialKey={originalTheme.name}
       onSelect={handleSelect}
       onHighlight={previewTheme}
-      filterFn={(theme, query) =>
-        theme.name.toLowerCase().includes(query.toLowerCase())
-      }
+      filterFn={matchesTheme}
       renderItem={(theme, isSelected) => (
         <text
           selectable={false}
@@ -46,7 +48,7 @@ export function ThemeDialog() {
           {theme.name}
         </text>
       )}
-      getKey={(theme) => theme.name}
+      getKey={themeKey}
       placeholder="Search themes"
       emptyText="No matching themes"
     />

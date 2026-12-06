@@ -12,6 +12,7 @@ import { clampIndex } from "../src/lib/list-navigation";
 import {
   createFilePreferencesStore,
   createMemoryPreferencesStore,
+  parsePreferences,
 } from "../src/lib/preferences";
 import { DEFAULT_THEME, findTheme, THEMES } from "../src/theme";
 
@@ -118,9 +119,27 @@ describe("file preferences store", () => {
     });
   });
 
+  test("drops values with the wrong type", () => {
+    const file = join(dir, "typed.json");
+    writeFileSync(file, JSON.stringify({ themeName: 42, other: true }));
+    expect(createFilePreferencesStore(file).load()).toEqual({});
+  });
+
   test("memory store keeps state in memory", () => {
     const store = createMemoryPreferencesStore({ themeName: "Nord" });
     store.update({ themeName: "Dracula" });
     expect(store.load()).toEqual({ themeName: "Dracula" });
+  });
+});
+
+describe("parsePreferences", () => {
+  test("keeps known keys with the right type only", () => {
+    expect(parsePreferences({ themeName: "Nord", extra: 1 })).toEqual({
+      themeName: "Nord",
+    });
+    expect(parsePreferences({ themeName: null })).toEqual({});
+    expect(parsePreferences([])).toEqual({});
+    expect(parsePreferences("Nord")).toEqual({});
+    expect(parsePreferences(null)).toEqual({});
   });
 });

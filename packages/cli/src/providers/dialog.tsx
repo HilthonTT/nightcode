@@ -1,5 +1,5 @@
 import { RGBA, TextAttributes } from "@opentui/core";
-import { useKeyboard, useTerminalDimensions } from "@opentui/react";
+import { useTerminalDimensions } from "@opentui/react";
 import {
   createContext,
   type ReactNode,
@@ -8,7 +8,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Layer, useKeyboardLayer } from "./keyboard-layer";
+import { Layer, useKeyboardLayer, useLayerKeys } from "./keyboard-layer";
 import { useTheme } from "./theme";
 
 export type DialogConfig = {
@@ -24,6 +24,13 @@ export type DialogContextValue = {
 const DialogContext = createContext<DialogContextValue | null>(null);
 
 const DIALOG_MAX_WIDTH = 60;
+/** Margin kept free around the dialog on small terminals. */
+const DIALOG_MARGIN = 2;
+/**
+ * Rows the dialog frame uses besides its content: margins, vertical padding,
+ * title row with its bottom padding, and the gap below the title.
+ */
+export const DIALOG_CHROME_ROWS = DIALOG_MARGIN * 2 + 2 + 2 + 1;
 const BACKDROP = RGBA.fromInts(0, 0, 0, 150);
 
 export function DialogProvider({ children }: { children: ReactNode }) {
@@ -70,15 +77,15 @@ type DialogFrameProps = {
 };
 
 function DialogFrame({ config, onClose }: DialogFrameProps) {
-  const { isTopLayer } = useKeyboardLayer();
   const { width, height } = useTerminalDimensions();
   const { colors } = useTheme();
 
-  useKeyboard((key) => {
-    if (key.name === "escape" && isTopLayer(Layer.Dialog)) {
-      key.preventDefault();
-      onClose();
+  useLayerKeys(Layer.Dialog, (key) => {
+    if (key.name !== "escape") {
+      return false;
     }
+    onClose();
+    return true;
   });
 
   return (
@@ -95,7 +102,12 @@ function DialogFrame({ config, onClose }: DialogFrameProps) {
       onMouseDown={onClose}
     >
       <box
-        width={Math.max(1, Math.min(DIALOG_MAX_WIDTH, width - 4))}
+        width={Math.max(
+          1,
+          Math.min(DIALOG_MAX_WIDTH, width - DIALOG_MARGIN * 2),
+        )}
+        maxHeight={Math.max(1, height - DIALOG_MARGIN * 2)}
+        overflow="hidden"
         backgroundColor={colors.dialogSurface}
         paddingX={4}
         paddingY={1}

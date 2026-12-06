@@ -17,14 +17,33 @@ export const DEFAULT_PREFERENCES_PATH = join(
   "preferences.json",
 );
 
-function readPreferences(path: string): Preferences {
+type JsonObject = Record<string, unknown>;
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Keep only known keys with the right type, so a hand-edited file
+ * (e.g. `"themeName": 42`) can never reach the app as a bad value.
+ */
+export function parsePreferences(value: unknown): Preferences {
+  if (!isObject(value)) {
+    return {};
+  }
+  const preferences: Preferences = {};
+  if (typeof value.themeName === "string") {
+    preferences.themeName = value.themeName;
+  }
+  return preferences;
+}
+
+/** The raw file contents, unknown keys included; `{}` if missing or corrupt. */
+function readRaw(path: string): JsonObject {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Preferences)
-      : {};
+    return isObject(parsed) ? parsed : {};
   } catch {
-    // Missing or corrupt file: fall back to defaults.
     return {};
   }
 }
@@ -37,10 +56,11 @@ export function createFilePreferencesStore(
   path: string = DEFAULT_PREFERENCES_PATH,
 ): PreferencesStore {
   return {
-    load: () => readPreferences(path),
+    load: () => parsePreferences(readRaw(path)),
     update: (patch) => {
       try {
-        const next = { ...readPreferences(path), ...patch };
+        // Merge into the raw file so keys this version does not know survive.
+        const next = { ...readRaw(path), ...patch };
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, JSON.stringify(next, null, 2), "utf-8");
       } catch {

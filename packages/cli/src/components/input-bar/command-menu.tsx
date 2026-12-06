@@ -3,7 +3,7 @@ import { COMMANDS, type Command } from "../../commands";
 import type { ListSelection } from "../../hooks/use-list-selection";
 import { useTheme } from "../../providers";
 
-const MAX_VISIBLE_ITEMS = 8;
+const DEFAULT_MAX_VISIBLE_ITEMS = 8;
 
 // Fixed-width name column so every description starts at the same column.
 const NAME_COLUMN_WIDTH =
@@ -13,12 +13,15 @@ type CommandMenuProps = {
   commands: readonly Command[];
   selection: ListSelection;
   onExecute: (command: Command) => void;
+  /** Rows available for the list; fewer are shown on short terminals. */
+  maxVisibleItems?: number;
 };
 
 export function CommandMenu({
   commands,
   selection,
   onExecute,
+  maxVisibleItems = DEFAULT_MAX_VISIBLE_ITEMS,
 }: CommandMenuProps) {
   const { colors } = useTheme();
   const { selectedIndex, scrollRef, rowId, select } = selection;
@@ -36,7 +39,7 @@ export function CommandMenu({
   return (
     <scrollbox
       ref={scrollRef}
-      height={Math.min(commands.length, MAX_VISIBLE_ITEMS)}
+      height={Math.max(1, Math.min(commands.length, maxVisibleItems))}
     >
       {commands.map((cmd, i) => {
         const isSelected = i === selectedIndex;

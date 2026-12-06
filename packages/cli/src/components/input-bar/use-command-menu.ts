@@ -1,5 +1,4 @@
-import { useKeyboard } from "@opentui/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   COMMANDS,
   type Command,
@@ -10,29 +9,28 @@ import {
   type ListSelection,
   useListSelection,
 } from "../../hooks/use-list-selection";
-import { Layer, useKeyboardLayer } from "../../providers";
+import { Layer, useKeyboardLayer, useLayerKeys } from "../../providers";
 
 export type CommandMenuState = {
   isOpen: boolean;
   commands: readonly Command[];
   selection: ListSelection;
   selectedCommand: Command | undefined;
-  /** Hide the menu until the prompt text changes again. */
-  dismiss: () => void;
+  /** Feed every prompt change here; it re-opens a dismissed menu. */
+  handleTextChange: (text: string) => void;
 };
 
 /**
  * Slash-command menu state, derived from the prompt text. Owns the
  * `command` keyboard layer while open.
  */
-export function useCommandMenu(text: string): CommandMenuState {
-  const { push, pop, isTopLayer } = useKeyboardLayer();
-  const [dismissedText, setDismissedText] = useState<string | null>(null);
-  const textRef = useRef(text);
-  textRef.current = text;
+export function useCommandMenu(): CommandMenuState {
+  const { push, pop } = useKeyboardLayer();
+  const [text, setText] = useState("");
+  const [dismissed, setDismissed] = useState(false);
 
   const query = getCommandQuery(text);
-  const isOpen = query !== null && dismissedText !== text;
+  const isOpen = query !== null && !dismissed;
   const commands = useMemo(
     () => (query === null ? [] : filterCommands(COMMANDS, query)),
     [query],
@@ -40,38 +38,35 @@ export function useCommandMenu(text: string): CommandMenuState {
 
   const selection = useListSelection({
     count: commands.length,
-    active: isOpen && isTopLayer(Layer.Command),
+    layer: Layer.Command,
   });
-  const { reset } = selection;
 
-  const dismiss = () => setDismissedText(text);
+  const handleTextChange = (next: string) => {
+    setText(next);
+    setDismissed(false);
+    selection.reset();
+  };
 
-  // Typing again re-opens a dismissed menu and starts from the top.
-  useEffect(() => {
-    setDismissedText(null);
-    reset();
-    // reset only touches refs and state setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text]);
-
-  // Keep the keyboard layer in sync with visibility.
+  // Keep the keyboard layer in sync with visibility. Ctrl+C while the menu
+  // is open closes the menu first.
+  const dismiss = useCallback(() => setDismissed(true), []);
   useEffect(() => {
     if (!isOpen) {
       return;
     }
-    // ctrl+c while the menu is open closes the menu first.
     push(Layer.Command, () => {
-      setDismissedText(textRef.current);
+      dismiss();
       return true;
     });
     return () => pop(Layer.Command);
-  }, [isOpen, push, pop]);
+  }, [isOpen, push, pop, dismiss]);
 
-  useKeyboard((key) => {
-    if (isOpen && key.name === "escape" && isTopLayer(Layer.Command)) {
-      key.preventDefault();
-      dismiss();
+  useLayerKeys(Layer.Command, (key) => {
+    if (key.name !== "escape") {
+      return false;
     }
+    dismiss();
+    return true;
   });
 
   return {
@@ -79,6 +74,6 @@ export function useCommandMenu(text: string): CommandMenuState {
     commands,
     selection,
     selectedCommand: commands[selection.selectedIndex],
-    dismiss,
+    handleTextChange,
   };
 }

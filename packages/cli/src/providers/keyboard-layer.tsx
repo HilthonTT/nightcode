@@ -1,9 +1,11 @@
+import type { KeyEvent } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import {
   createContext,
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -18,14 +20,24 @@ export const Layer = {
 
 export type LayerId = (typeof Layer)[keyof typeof Layer] | (string & {});
 
-/** Handles ctrl+c for a layer. Return true when the key was consumed. */
+/** Handles a key for a layer. Return true when the key was consumed. */
+export type LayerKeyHandler = (key: KeyEvent) => boolean;
+
+/** Handles ctrl+c for a layer. Return true when it was consumed. */
 export type InterruptResponder = () => boolean;
 
 export type KeyboardLayerContextValue = {
-  push: (id: LayerId, responder?: InterruptResponder) => void;
+  /** Put a layer on top of the stack (no-op if it is already open). */
+  push: (id: LayerId, onInterrupt?: InterruptResponder) => void;
   pop: (id: LayerId) => void;
+  /** Whether `id` is the top layer, as of the last render. */
   isTopLayer: (id: LayerId) => boolean;
-  setResponder: (id: LayerId, responder: InterruptResponder | null) => void;
+  setInterruptResponder: (
+    id: LayerId,
+    responder: InterruptResponder | null,
+  ) => void;
+  /** Register a key handler for a layer; returns an unregister function. */
+  addKeyHandler: (id: LayerId, handler: LayerKeyHandler) => () => void;
 };
 
 const KeyboardLayerContext = createContext<KeyboardLayerContextValue | null>(
@@ -39,42 +51,68 @@ type KeyboardLayerProviderProps = {
 };
 
 /**
- * Tracks which UI layer owns the keyboard (prompt, command menu, dialog) and
- * routes ctrl+c down the stack until some layer consumes it.
+ * Owns the single keyboard listener of the app. Keys go only to the handlers
+ * of the top layer (prompt → command menu → dialog), so two layers can never
+ * both act on one key. Ctrl+C walks down the stack until a layer consumes it.
+ *
+ * The stack lives in a ref so push/pop take effect for the very next key,
+ * even before React re-renders; the state copy only drives rendering (focus).
  */
 export function KeyboardLayerProvider({
   children,
   onExit,
 }: KeyboardLayerProviderProps) {
-  const [stack, setStack] = useState<LayerId[]>([Layer.Base]);
-  const stackRef = useRef(stack);
-  stackRef.current = stack;
-  const responders = useRef(new Map<LayerId, InterruptResponder>());
+  const stackRef = useRef<LayerId[]>([Layer.Base]);
+  const [stack, setStack] = useState<readonly LayerId[]>(stackRef.current);
+  const interruptResponders = useRef(new Map<LayerId, InterruptResponder>());
+  const keyHandlers = useRef(new Map<LayerId, Set<LayerKeyHandler>>());
 
-  const push = useCallback((id: LayerId, responder?: InterruptResponder) => {
-    if (responder) {
-      responders.current.set(id, responder);
-    }
-    setStack((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  const commit = useCallback((next: LayerId[]) => {
+    stackRef.current = next;
+    setStack(next);
   }, []);
 
-  const pop = useCallback((id: LayerId) => {
-    responders.current.delete(id);
-    setStack((prev) =>
-      prev.includes(id) ? prev.filter((layer) => layer !== id) : prev,
-    );
-  }, []);
+  const push = useCallback(
+    (id: LayerId, onInterrupt?: InterruptResponder) => {
+      if (onInterrupt) {
+        interruptResponders.current.set(id, onInterrupt);
+      }
+      if (!stackRef.current.includes(id)) {
+        commit([...stackRef.current, id]);
+      }
+    },
+    [commit],
+  );
 
-  const setResponder = useCallback(
+  const pop = useCallback(
+    (id: LayerId) => {
+      interruptResponders.current.delete(id);
+      if (stackRef.current.includes(id)) {
+        commit(stackRef.current.filter((layer) => layer !== id));
+      }
+    },
+    [commit],
+  );
+
+  const setInterruptResponder = useCallback(
     (id: LayerId, responder: InterruptResponder | null) => {
       if (responder) {
-        responders.current.set(id, responder);
+        interruptResponders.current.set(id, responder);
       } else {
-        responders.current.delete(id);
+        interruptResponders.current.delete(id);
       }
     },
     [],
   );
+
+  const addKeyHandler = useCallback((id: LayerId, handler: LayerKeyHandler) => {
+    const handlers = keyHandlers.current.get(id) ?? new Set();
+    handlers.add(handler);
+    keyHandlers.current.set(id, handlers);
+    return () => {
+      handlers.delete(handler);
+    };
+  }, []);
 
   const isTopLayer = useCallback(
     (id: LayerId) => stack[stack.length - 1] === id,
@@ -82,24 +120,36 @@ export function KeyboardLayerProvider({
   );
 
   useKeyboard((key) => {
-    if (!key.ctrl || key.name !== "c") {
+    const layers = stackRef.current;
+
+    if (key.ctrl && key.name === "c") {
+      key.preventDefault();
+      for (let i = layers.length - 1; i >= 0; i--) {
+        if (interruptResponders.current.get(layers[i]!)?.()) {
+          return;
+        }
+      }
+      onExit();
       return;
     }
-    key.preventDefault();
 
-    const layers = stackRef.current;
-    for (let i = layers.length - 1; i >= 0; i--) {
-      const responder = responders.current.get(layers[i]!);
-      if (responder?.()) {
+    const top = layers[layers.length - 1];
+    const handlers = top ? keyHandlers.current.get(top) : undefined;
+    if (!handlers) {
+      return;
+    }
+    for (const handler of [...handlers]) {
+      if (handler(key)) {
+        // Stop focused inputs from also acting on the key.
+        key.preventDefault();
         return;
       }
     }
-    onExit();
   });
 
   const value = useMemo(
-    () => ({ push, pop, isTopLayer, setResponder }),
-    [push, pop, isTopLayer, setResponder],
+    () => ({ push, pop, isTopLayer, setInterruptResponder, addKeyHandler }),
+    [push, pop, isTopLayer, setInterruptResponder, addKeyHandler],
   );
 
   return (
@@ -117,4 +167,25 @@ export function useKeyboardLayer(): KeyboardLayerContextValue {
     );
   }
   return context;
+}
+
+/**
+ * Handle keys while `layer` is the top layer. The handler always sees the
+ * latest props/state; return true to consume the key.
+ */
+export function useLayerKeys(
+  layer: LayerId,
+  handler: LayerKeyHandler,
+  enabled = true,
+): void {
+  const { addKeyHandler } = useKeyboardLayer();
+  const handlerRef = useRef(handler);
+  handlerRef.current = handler;
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    return addKeyHandler(layer, (key) => handlerRef.current(key));
+  }, [addKeyHandler, layer, enabled]);
 }

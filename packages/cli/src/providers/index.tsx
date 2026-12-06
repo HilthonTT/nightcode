@@ -45,7 +45,9 @@ export {
   type InterruptResponder,
   Layer,
   type LayerId,
+  type LayerKeyHandler,
   useKeyboardLayer,
+  useLayerKeys,
 } from "./keyboard-layer";
 export { type ThemeContextValue, useTheme } from "./theme";
 export {

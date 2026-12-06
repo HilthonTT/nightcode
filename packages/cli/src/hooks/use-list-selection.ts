@@ -1,16 +1,16 @@
 import type { ScrollBoxRenderable } from "@opentui/core";
-import { useKeyboard } from "@opentui/react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { clampIndex } from "../lib/list-navigation";
+import { type LayerId, useLayerKeys } from "../providers/keyboard-layer";
 
 type UseListSelectionOptions = {
   /** Number of items currently shown. */
   count: number;
-  /** Only react to arrow keys while true (e.g. when this list owns the top keyboard layer). */
-  active: boolean;
+  /** Keyboard layer whose up/down keys move this selection. */
+  layer: LayerId;
   initialIndex?: number;
-  /** Called whenever the user moves the selection (keyboard or mouse). */
-  onHighlight?: (index: number) => void;
+  /** Called when the user moves the selection with the keyboard. */
+  onKeyboardMove?: (index: number) => void;
 };
 
 export type ListSelection = {
@@ -30,24 +30,17 @@ export type ListSelection = {
  */
 export function useListSelection({
   count,
-  active,
+  layer,
   initialIndex = 0,
-  onHighlight,
+  onKeyboardMove,
 }: UseListSelectionOptions): ListSelection {
   const [rawIndex, setRawIndex] = useState(initialIndex);
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   const idPrefix = useId();
   const selectedIndex = clampIndex(rawIndex, count);
+
   const rowId = (index: number) => `${idPrefix}-row-${index}`;
-
-  const select = (index: number) => {
-    const next = clampIndex(index, count);
-    setRawIndex(next);
-    if (count > 0) {
-      onHighlight?.(next);
-    }
-  };
-
+  const select = (index: number) => setRawIndex(clampIndex(index, count));
   const reset = () => {
     setRawIndex(0);
     scrollRef.current?.scrollTo(0);
@@ -61,18 +54,20 @@ export function useListSelection({
     }
   }, [idPrefix, selectedIndex, count]);
 
-  useKeyboard((key) => {
-    if (!active || count === 0) {
-      return;
-    }
-    if (key.name === "up") {
-      key.preventDefault();
-      select(selectedIndex - 1);
-    } else if (key.name === "down") {
-      key.preventDefault();
-      select(selectedIndex + 1);
-    }
-  });
+  useLayerKeys(
+    layer,
+    (key) => {
+      const delta = key.name === "up" ? -1 : key.name === "down" ? 1 : 0;
+      if (delta === 0) {
+        return false;
+      }
+      const next = clampIndex(selectedIndex + delta, count);
+      setRawIndex(next);
+      onKeyboardMove?.(next);
+      return true;
+    },
+    count > 0,
+  );
 
   return { selectedIndex, scrollRef, rowId, select, reset };
 }

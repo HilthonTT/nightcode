@@ -9,17 +9,38 @@ const renderer = await createCliRenderer({
   exitOnCtrlC: false,
 });
 
-let exiting = false;
-const exit = () => {
-  if (exiting) {
+let shuttingDown = false;
+
+/**
+ * Restore the terminal (raw mode, mouse capture, alternate screen) and only
+ * then end the process, printing `error` to the normal screen if there is one.
+ */
+function shutdown(code: number, error?: unknown): void {
+  if (shuttingDown) {
     return;
   }
-  exiting = true;
-  renderer.destroy();
-  // Wait for the terminal to be restored before the process goes away.
-  void renderer.closed.finally(() => process.exit(0));
-};
+  shuttingDown = true;
+  try {
+    renderer.destroy();
+  } catch {
+    // Already torn down; still exit below.
+  }
+  void renderer.closed
+    .catch(() => {})
+    .finally(() => {
+      if (error !== undefined) {
+        console.error("nightcode crashed:", error);
+      }
+      process.exit(code);
+    });
+}
+
+// Errors outside React rendering (event handlers, timers, promises) would
+// otherwise kill the process with the terminal still in raw mode.
+process.on("uncaughtException", (error) => shutdown(1, error));
+process.on("unhandledRejection", (reason) => shutdown(1, reason));
+process.on("SIGTERM", () => shutdown(0));
 
 createRoot(renderer).render(
-  <App preferences={createFilePreferencesStore()} onExit={exit} />,
+  <App preferences={createFilePreferencesStore()} onExit={() => shutdown(0)} />,
 );

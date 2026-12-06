@@ -198,3 +198,50 @@ describe("ctrl+c", () => {
     expect(app.exitCount).toBe(0);
   });
 });
+
+describe("short terminals", () => {
+  test("the command menu never grows past the top of the screen", async () => {
+    const app = await start({ height: 12 });
+    await app.step(() => app.mockInput.typeText("/"));
+    const frame = app.frame();
+    expect(frame).toContain("/new");
+    // The prompt is still fully visible below the menu.
+    expect(frame).toContain("Build › opus-4-6");
+
+    // Arrowing to the last command scrolls it into view.
+    for (let i = 0; i < 9; i++) {
+      await app.step(() => app.mockInput.pressArrow("down"));
+    }
+    expect(selectedRows(app)[0]).toStartWith("/exit");
+  });
+
+  test("the theme dialog shrinks its list to fit", async () => {
+    const app = await start({ height: 13 });
+    await app.step(() => app.mockInput.typeText("/theme"));
+    await app.step(() => app.mockInput.pressEnter());
+    const frame = app.frame();
+    expect(frame).toContain("Select Theme");
+    expect(frame).toContain("Nightfox");
+    // 13 rows leave room for fewer than the usual 6 items.
+    expect(frame).not.toContain("Nord");
+  });
+});
+
+describe("theme dialog hover", () => {
+  test("previews a hovered theme only after the pointer rests", async () => {
+    const app = await start({ height: 30 });
+    await app.step(() => app.mockInput.typeText("/theme"));
+    await app.step(() => app.mockInput.pressEnter());
+
+    const { x, y } = app.locate("Dracula");
+    await app.step(() => app.mockMouse.moveTo(x, y));
+    // Highlighted (Nightfox selection color) but not previewed yet.
+    expect(selectedRows(app)[0]).toContain("Dracula");
+    const dialogIn = (theme: string) =>
+      app.rowsWithBackground(findTheme(theme)!.colors.dialogSurface).join(" ");
+    expect(dialogIn("Nightfox")).toContain("Select Theme");
+
+    await app.step(() => Bun.sleep(200));
+    expect(dialogIn("Dracula")).toContain("Select Theme");
+  });
+});

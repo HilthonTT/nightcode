@@ -1,5 +1,9 @@
-import type { KeyBinding, TextareaRenderable } from "@opentui/core";
-import { useEffect, useRef, useState } from "react";
+import type {
+  BoxRenderable,
+  KeyBinding,
+  TextareaRenderable,
+} from "@opentui/core";
+import { useEffect, useRef } from "react";
 import {
   COMMANDS,
   type Command,
@@ -20,6 +24,7 @@ const PROMPT_KEY_BINDINGS: KeyBinding[] = [
 ];
 
 const PLACEHOLDER = `Ask anything... "Fix a bug in the database"`;
+const MAX_MENU_ROWS = 8;
 
 type InputBarProps = {
   onSubmit: (text: string) => void;
@@ -28,16 +33,24 @@ type InputBarProps = {
 
 export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
   const textareaRef = useRef<TextareaRenderable>(null);
-  const [text, setText] = useState("");
+  const containerRef = useRef<BoxRenderable>(null);
   const { colors } = useTheme();
-  const { isTopLayer, setResponder } = useKeyboardLayer();
+  const { isTopLayer, setInterruptResponder } = useKeyboardLayer();
   const runCommand = useCommandRunner();
-  const menu = useCommandMenu(text);
+  const menu = useCommandMenu();
 
   const clearPrompt = () => {
     textareaRef.current?.setText("");
-    setText("");
+    menu.handleTextChange("");
   };
+
+  // The menu opens upwards; never let it grow past the top of the screen.
+  // screenY comes from the last layout, which is current by the time the
+  // user has typed "/".
+  const menuRows = Math.min(
+    MAX_MENU_ROWS,
+    containerRef.current?.screenY ?? MAX_MENU_ROWS,
+  );
 
   const executeCommand = (command: Command) => {
     clearPrompt();
@@ -76,20 +89,23 @@ export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
   };
 
   // ctrl+c on the prompt clears it before falling through to exit.
+  const clearPromptRef = useRef(clearPrompt);
+  clearPromptRef.current = clearPrompt;
   useEffect(() => {
-    setResponder(Layer.Base, () => {
+    setInterruptResponder(Layer.Base, () => {
       const textarea = textareaRef.current;
       if (disabled || !textarea || textarea.plainText.length === 0) {
         return false;
       }
-      clearPrompt();
+      clearPromptRef.current();
       return true;
     });
-    return () => setResponder(Layer.Base, null);
-  }, [disabled, setResponder]);
+    return () => setInterruptResponder(Layer.Base, null);
+  }, [disabled, setInterruptResponder]);
 
   return (
     <box
+      ref={containerRef}
       width="100%"
       border={["left"]}
       borderColor={colors.primary}
@@ -117,6 +133,7 @@ export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
               commands={menu.commands}
               selection={menu.selection}
               onExecute={executeCommand}
+              maxVisibleItems={menuRows}
             />
           </box>
         )}
@@ -129,7 +146,9 @@ export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
           placeholder={PLACEHOLDER}
           textColor={colors.text}
           focusedTextColor={colors.text}
-          onContentChange={() => setText(textareaRef.current?.plainText ?? "")}
+          onContentChange={() =>
+            menu.handleTextChange(textareaRef.current?.plainText ?? "")
+          }
           onSubmit={handleSubmit}
         />
         <StatusBar />

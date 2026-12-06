@@ -25,6 +25,8 @@ bun run start:cli    # run once
 | --------------------- | ------------------------------------------------------------------------------------------ |
 | `bun run test`        | Unit tests and full-app tests in an in-memory terminal                                     |
 | `bun run typecheck`   | `tsc --noEmit` for the CLI package                                                         |
+| `bun run lint`        | Biome lint + format check (`bun run format` applies fixes)                                 |
+| `bun run check`       | Lint, typecheck and test in one go                                                         |
 | `bun run screenshots` | Re-renders `docs/screenshots/*.png` (needs Edge or Chrome; set `BROWSER_PATH` to override) |
 
 ## Keys
@@ -55,23 +57,27 @@ src/
     dialogs/               Dialog contents (theme picker)
     dialog-search-list.tsx Reusable filterable pick list for dialogs
     ui/borders.ts          Border character sets
+    error-boundary.tsx     Crash screen for render errors
   hooks/
     use-list-selection.ts  Shared ↑/↓ selection + scroll-into-view for lists
   lib/
     preferences.ts         File-backed (and in-memory) preferences store
     list-navigation.ts     Pure index helpers
   providers/             App-wide React context
-    keyboard-layer.tsx     Which layer owns the keyboard; Ctrl+C routing
+    keyboard-layer.tsx     Layer stack, the single key listener, Ctrl+C routing
     theme.tsx              Current theme, persistent set + session-only preview
     dialog.tsx, toast.tsx  Overlays
   theme/                 Theme types and the palette list (defineTheme)
 test/
   app.test.tsx           Drives the real app with simulated keys and mouse
   unit.test.ts           Commands, themes, preferences, helpers
+  resilience.test.tsx    Error boundary and failing commands
 scripts/screenshots.tsx  Renders app states to PNG
 ```
 
-**Keyboard layers.** The prompt (`base`), command menu (`command`) and dialogs (`dialog`) each register a layer. Only the top layer reacts to keys, and `Ctrl+C` walks down the stack until a layer handles it.
+**Keyboard layers.** The prompt (`base`), command menu (`command`) and dialogs (`dialog`) are layers on a stack. `KeyboardLayerProvider` owns the app's only key listener and hands each key to the handlers of the top layer alone, so two layers can never act on the same key. Register a handler with `useLayerKeys(Layer.Dialog, (key) => …)` and return `true` when the key was used. `Ctrl+C` walks down the stack until a layer handles it, and quits if none does.
+
+**Errors.** Render errors show a crash screen (`ErrorBoundary`). A command that throws or rejects shows an error toast. Uncaught exceptions and unhandled rejections restore the terminal before the process exits and print the error.
 
 **Adding a command.** Append an entry to `src/commands/registry.tsx`. An `action` receives `{ exit, toast, dialog }`; a command without an action is inserted into the prompt as `/name ` so the user can type arguments.
 
