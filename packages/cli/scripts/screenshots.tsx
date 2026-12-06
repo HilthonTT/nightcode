@@ -16,7 +16,15 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type CapturedFrame, type RGBA, TextAttributes } from "@opentui/core";
-import type { Preferences } from "../src/lib/preferences";
+import { testRender } from "@opentui/react/test-utils";
+import type { ReactNode } from "react";
+import { Header } from "../src/components/header";
+import {
+  createMemoryPreferencesStore,
+  type Preferences,
+} from "../src/lib/preferences";
+import { ThemeProvider } from "../src/providers/theme";
+import { DEFAULT_THEME } from "../src/theme";
 import { type FakeServerOptions, fakeSession } from "../test/fake-server";
 import { renderApp } from "../test/helpers";
 
@@ -29,7 +37,8 @@ const ROWS = 30;
 const FONT_SIZE = 16;
 const LINE_HEIGHT = 19; // matches Cascadia Mono's ascent+descent so block glyphs tile
 const CELL_WIDTH = 9; // Cascadia Mono advance at 16px is ~8.8px; ch units keep it exact.
-const OUT_DIR = resolve(import.meta.dir, "../../../docs/screenshots");
+const DOCS_DIR = resolve(import.meta.dir, "../../../docs");
+const OUT_DIR = join(DOCS_DIR, "screenshots");
 
 type App = Awaited<ReturnType<typeof renderApp>>;
 type Shot = {
@@ -41,7 +50,14 @@ type Shot = {
   demoProject?: boolean;
   /** Run in a folder with a real settings.tsx for the agent to edit. */
   editProject?: boolean;
-  drive: (app: App) => Promise<void>;
+  /** Terminal size (default COLS × ROWS). */
+  cols?: number;
+  rows?: number;
+  /** Where the PNG goes, relative to docs/ (default screenshots/<name>.png). */
+  out?: string;
+  drive?: (app: App) => Promise<void>;
+  /** Render this element alone instead of the whole app. */
+  element?: ReactNode;
 };
 
 /** A small project tree for the @mention screenshot. */
@@ -73,6 +89,27 @@ function createEditProject(dir: string): string {
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, "src", "settings.tsx"), SETTINGS_SOURCE);
   return root;
+}
+
+const APPROVAL_SERVER: FakeServerOptions = {
+  toolCall: {
+    toolName: "editFile",
+    input: {
+      path: "src/settings.tsx",
+      oldString: "  const [theme] = useTheme();\n",
+      newString:
+        '  const [theme, setTheme] = useTheme();\n  const dark = theme === "dark";\n',
+    },
+  },
+};
+
+async function driveApproval(app: App) {
+  await app.step(() =>
+    app.mockInput.typeText("Add a dark mode toggle to the settings page"),
+  );
+  await app.step(() => app.mockInput.pressEnter());
+  await app.waitForText("Make this edit to src/settings.tsx?");
+  await app.step(() => Bun.sleep(2000)); // Syntax highlighting is async.
 }
 
 const SHOTS: Shot[] = [
@@ -199,25 +236,8 @@ const SHOTS: Shot[] = [
     name: "12-approval",
     title: "Approving an edit, with its diff",
     editProject: true,
-    server: {
-      toolCall: {
-        toolName: "editFile",
-        input: {
-          path: "src/settings.tsx",
-          oldString: "  const [theme] = useTheme();\n",
-          newString:
-            '  const [theme, setTheme] = useTheme();\n  const dark = theme === "dark";\n',
-        },
-      },
-    },
-    drive: async (app) => {
-      await app.step(() =>
-        app.mockInput.typeText("Add a dark mode toggle to the settings page"),
-      );
-      await app.step(() => app.mockInput.pressEnter());
-      await app.waitForText("Make this edit to src/settings.tsx?");
-      await app.step(() => Bun.sleep(2000)); // Syntax highlighting is async.
-    },
+    drive: driveApproval,
+    server: APPROVAL_SERVER,
   },
   {
     name: "13-markdown",
@@ -247,6 +267,35 @@ const SHOTS: Shot[] = [
       await app.waitForText("12 credits");
       await app.step(() => Bun.sleep(2000)); // Syntax highlighting is async.
     },
+  },
+  {
+    name: "social-logo",
+    title: "Logo in the GitHub social preview",
+    cols: 38,
+    rows: 6,
+    out: "social/logo.png",
+    element: (
+      <ThemeProvider preferences={createMemoryPreferencesStore({})}>
+        <box
+          width="100%"
+          height="100%"
+          justifyContent="center"
+          backgroundColor={DEFAULT_THEME.colors.background}
+        >
+          <Header />
+        </box>
+      </ThemeProvider>
+    ),
+  },
+  {
+    name: "social-app",
+    title: "App in the GitHub social preview",
+    editProject: true,
+    cols: 74,
+    rows: 27,
+    out: "social/app.png",
+    server: APPROVAL_SERVER,
+    drive: driveApproval,
   },
 ];
 
@@ -319,9 +368,11 @@ async function screenshot(
   html: string,
   out: string,
   profileDir: string,
+  cols: number,
+  rows: number,
 ) {
-  const width = Math.ceil(COLS * CELL_WIDTH) + 40;
-  const height = ROWS * LINE_HEIGHT;
+  const width = Math.ceil(cols * CELL_WIDTH) + 40;
+  const height = rows * LINE_HEIGHT;
   const proc = Bun.spawn(
     [
       browser,
@@ -352,23 +403,44 @@ try {
     // The agent's tools work in process.cwd().
     const editRoot = shot.editProject ? createEditProject(workDir) : undefined;
     process.chdir(editRoot ?? startCwd);
-    const app = await renderApp({
-      width: COLS,
-      height: ROWS,
-      preferences: shot.preferences,
-      server: shot.server,
-      root: shot.demoProject ? createDemoProject(workDir) : editRoot,
-    });
-    await shot.drive(app);
-    const html = frameToHtml(app.captureSpans());
-    await app.dispose();
+    let frame: CapturedFrame;
+    if (shot.element) {
+      const setup = await testRender(shot.element, {
+        width: shot.cols ?? COLS,
+        height: shot.rows ?? ROWS,
+      });
+      await setup.renderOnce();
+      frame = setup.captureSpans();
+      setup.renderer.destroy();
+    } else {
+      const app = await renderApp({
+        width: shot.cols ?? COLS,
+        height: shot.rows ?? ROWS,
+        preferences: shot.preferences,
+        server: shot.server,
+        root: shot.demoProject ? createDemoProject(workDir) : editRoot,
+      });
+      await shot.drive?.(app);
+      frame = app.captureSpans();
+      await app.dispose();
+    }
+    const html = frameToHtml(frame);
 
     const htmlPath = join(workDir, `${shot.name}.html`);
     writeFileSync(htmlPath, html);
 
     if (browser) {
-      const out = join(OUT_DIR, `${shot.name}.png`);
-      await screenshot(browser, htmlPath, out, join(workDir, "profile"));
+      const out = shot.out
+        ? join(DOCS_DIR, shot.out)
+        : join(OUT_DIR, `${shot.name}.png`);
+      await screenshot(
+        browser,
+        htmlPath,
+        out,
+        join(workDir, "profile"),
+        shot.cols ?? COLS,
+        shot.rows ?? ROWS,
+      );
       console.log(`✓ ${shot.title} → ${out}`);
     } else {
       const out = join(OUT_DIR, `${shot.name}.html`);

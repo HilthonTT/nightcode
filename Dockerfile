@@ -6,7 +6,7 @@ FROM oven/bun:1 AS base
 WORKDIR /app
 
 # Install dependencies first so code changes reuse this layer.
-COPY package.json bun.lock ./
+COPY package.json bun.lock tsconfig.base.json ./
 COPY packages/cli/package.json packages/cli/
 COPY packages/database/package.json packages/database/
 COPY packages/server/package.json packages/server/

@@ -57,6 +57,9 @@ export async function performLogin() {
 
   return new Promise<{ token: string }>((resolve, reject) => {
     const server = Bun.serve({
+      // Loopback only: the server redirects here by IP (see the server's
+      // routes/auth.ts), and nothing else on the network should reach it.
+      hostname: "127.0.0.1",
       port: 0,
       async fetch(req, server) {
         const url = new URL(req.url);

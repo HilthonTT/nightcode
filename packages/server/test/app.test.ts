@@ -419,9 +419,10 @@ describe("auth callback", () => {
       `/auth/callback?code=abc&state=${state({ port: 4567 })}`,
     );
     expect(ok.status).toBe(302);
-    expect(ok.headers.get("location")).toStartWith(
-      "http://localhost:4567/callback?code=abc",
-    );
+    const location = new URL(ok.headers.get("location")!);
+    expect(location.origin).toBe("http://127.0.0.1:4567");
+    expect(location.pathname).toBe("/callback");
+    expect(location.searchParams.get("code")).toBe("abc");
 
     for (const port of [80, 4567.5, "4567", 70000]) {
       const bad = await request(
@@ -429,5 +430,16 @@ describe("auth callback", () => {
       );
       expect(bad.status).toBe(400);
     }
+  });
+
+  test("passes a sign-in error on to the CLI so it stops waiting", async () => {
+    const res = await request(
+      `/auth/callback?error=access_denied&error_description=No+thanks&state=${state({ port: 4567 })}`,
+    );
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.searchParams.get("error")).toBe("access_denied");
+    expect(location.searchParams.get("error_description")).toBe("No thanks");
+    expect(location.searchParams.has("code")).toBe(false);
   });
 });
