@@ -1,0 +1,227 @@
+/**
+ * Renders the app in an in-memory terminal, drives it into a few states and
+ * writes PNG screenshots to docs/screenshots (via headless Edge/Chrome).
+ *
+ *   bun run screenshots
+ *
+ * Set BROWSER_PATH to point at a Chromium-based browser if it is not found.
+ */
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { type CapturedFrame, type RGBA, TextAttributes } from "@opentui/core";
+import { renderApp } from "../test/helpers";
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const COLS = 100;
+const ROWS = 30;
+const FONT_SIZE = 16;
+const LINE_HEIGHT = 19; // matches Cascadia Mono's ascent+descent so block glyphs tile
+const CELL_WIDTH = 9; // Cascadia Mono advance at 16px is ~8.8px; ch units keep it exact.
+const OUT_DIR = resolve(import.meta.dir, "../../../docs/screenshots");
+
+type App = Awaited<ReturnType<typeof renderApp>>;
+type Shot = {
+  name: string;
+  title: string;
+  preferences?: { themeName?: string };
+  drive: (app: App) => Promise<void>;
+};
+
+const SHOTS: Shot[] = [
+  {
+    name: "01-home",
+    title: "Home screen",
+    drive: async () => {},
+  },
+  {
+    name: "02-command-menu",
+    title: "Slash-command menu",
+    drive: async (app) => {
+      await app.step(() => app.mockInput.typeText("/"));
+      await app.step(() => app.mockInput.pressArrow("down"));
+      await app.step(() => app.mockInput.pressArrow("down"));
+    },
+  },
+  {
+    name: "03-command-filter",
+    title: "Filtering commands",
+    drive: async (app) => {
+      await app.step(() => app.mockInput.typeText("/lo"));
+    },
+  },
+  {
+    name: "04-theme-dialog",
+    title: "Theme picker with live preview",
+    drive: async (app) => {
+      await app.step(() => app.mockInput.typeText("/theme"));
+      await app.step(() => app.mockInput.pressEnter());
+      for (let i = 0; i < 4; i++) {
+        await app.step(() => app.mockInput.pressArrow("down"));
+      }
+    },
+  },
+  {
+    name: "05-theme-search",
+    title: "Searching themes",
+    preferences: { themeName: "Rosé Pine" },
+    drive: async (app) => {
+      await app.step(() => app.mockInput.typeText("/theme"));
+      await app.step(() => app.mockInput.pressEnter());
+      await app.step(() => app.mockInput.typeText("dark"));
+      await app.step(() => app.mockInput.pressArrow("down"));
+    },
+  },
+  {
+    name: "06-toast",
+    title: "Toast notification",
+    preferences: { themeName: "Dracula" },
+    drive: async (app) => {
+      await app.step(() => app.mockInput.typeText("/new"));
+      await app.step(() => app.mockInput.pressEnter());
+    },
+  },
+  {
+    name: "07-prompt",
+    title: "Writing a prompt (Gruvbox Dark)",
+    preferences: { themeName: "Gruvbox Dark" },
+    drive: async (app) => {
+      await app.step(() =>
+        app.mockInput.typeText("Refactor the auth middleware and add tests"),
+      );
+    },
+  },
+];
+
+function css(color: RGBA, opacity = 1): string {
+  const [r, g, b, a] = color.toInts();
+  return `rgba(${r},${g},${b},${((a / 255) * opacity).toFixed(3)})`;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function frameToHtml(frame: CapturedFrame): string {
+  const rows = frame.lines
+    .map((line) => {
+      const spans = line.spans
+        .map((span) => {
+          const dim = span.attributes & TextAttributes.DIM;
+          const style = [
+            // Terminals dim the glyph only, never the cell background.
+            `color:${css(span.fg, dim ? 0.6 : 1)}`,
+            `background:${css(span.bg)}`,
+            `width:${span.width}ch`,
+          ];
+          if (span.attributes & TextAttributes.BOLD)
+            style.push("font-weight:700");
+          if (span.attributes & TextAttributes.ITALIC)
+            style.push("font-style:italic");
+          if (span.attributes & TextAttributes.UNDERLINE)
+            style.push("text-decoration:underline");
+          return `<span style="${style.join(";")}">${escapeHtml(span.text)}</span>`;
+        })
+        .join("");
+      return `<div class="row">${spans}</div>`;
+    })
+    // No whitespace between rows: .term uses white-space:pre.
+    .join("");
+
+  // Paint any spare window area with the terminal's own background.
+  const corner = frame.lines[0]?.spans[0]?.bg;
+  const edge = corner ? css(corner) : "#000";
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:${edge}}
+.term{font-family:"Cascadia Mono","Consolas",monospace;font-size:${FONT_SIZE}px;
+  line-height:${LINE_HEIGHT}px;width:${frame.cols}ch;white-space:pre;font-variant-ligatures:none}
+.row{height:${LINE_HEIGHT}px;display:flex;overflow:hidden}
+.row span{display:inline-block;overflow:hidden;flex:none}
+</style></head><body><div class="term">${rows}</div></body></html>`;
+}
+
+function findBrowser(): string | undefined {
+  const candidates = [
+    process.env.BROWSER_PATH,
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+  ];
+  return candidates.find((path): path is string => !!path && existsSync(path));
+}
+
+async function screenshot(
+  browser: string,
+  html: string,
+  out: string,
+  profileDir: string,
+) {
+  const width = Math.ceil(COLS * CELL_WIDTH) + 40;
+  const height = ROWS * LINE_HEIGHT;
+  const proc = Bun.spawn(
+    [
+      browser,
+      "--headless",
+      "--disable-gpu",
+      "--hide-scrollbars",
+      "--force-device-scale-factor=2",
+      `--user-data-dir=${profileDir}`,
+      `--window-size=${width},${height}`,
+      `--screenshot=${out}`,
+      `file:///${html.replace(/\\/g, "/")}`,
+    ],
+    { stdout: "ignore", stderr: "ignore" },
+  );
+  await proc.exited;
+  if (!existsSync(out)) {
+    throw new Error(`Browser did not write ${out}`);
+  }
+}
+
+const browser = findBrowser();
+const workDir = mkdtempSync(join(tmpdir(), "nightcode-shots-"));
+mkdirSync(OUT_DIR, { recursive: true });
+
+try {
+  for (const shot of SHOTS) {
+    const app = await renderApp({
+      width: COLS,
+      height: ROWS,
+      preferences: shot.preferences,
+    });
+    await shot.drive(app);
+    const html = frameToHtml(app.captureSpans());
+    await app.dispose();
+
+    const htmlPath = join(workDir, `${shot.name}.html`);
+    writeFileSync(htmlPath, html);
+
+    if (browser) {
+      const out = join(OUT_DIR, `${shot.name}.png`);
+      await screenshot(browser, htmlPath, out, join(workDir, "profile"));
+      console.log(`✓ ${shot.title} → ${out}`);
+    } else {
+      const out = join(OUT_DIR, `${shot.name}.html`);
+      writeFileSync(out, html);
+      console.log(`✓ ${shot.title} → ${out} (no browser found for PNG)`);
+    }
+  }
+} finally {
+  rmSync(workDir, { recursive: true, force: true });
+}

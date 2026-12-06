@@ -5,6 +5,10 @@
     "packages/*"
   ],
   "scripts": {
-    "dev:cli": "bun run --watch packages/cli/src/index.tsx"
+    "dev:cli": "bun run --cwd packages/cli dev",
+    "start:cli": "bun run --cwd packages/cli start",
+    "test": "bun run --cwd packages/cli test",
+    "typecheck": "bun run --cwd packages/cli typecheck",
+    "screenshots": "bun run --cwd packages/cli screenshots"
   }
 }

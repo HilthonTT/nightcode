@@ -1,59 +1,54 @@
-import { useCallback, useEffect, useRef } from "react";
-import { useDialog } from "../../providers/dialog";
-import { useTheme } from "../../providers/theme";
-import { DialogSearchList } from "../dialog-search-list";
+import { useEffect, useRef } from "react";
+import { useDialog, useTheme } from "../../providers";
 import { THEMES, type Theme } from "../../theme";
+import { DialogSearchList } from "../dialog-search-list";
 
-export const ThemeDialogContent = () => {
+/**
+ * Theme picker. Highlighting a theme previews it live; Enter/click keeps it,
+ * and dismissing the dialog restores the theme that was active before.
+ */
+export function ThemeDialog() {
   const dialog = useDialog();
-  const { setTheme, currentTheme } = useTheme();
-  const originalThemeRef = useRef<Theme>(currentTheme);
-  const confirmedRef = useRef<boolean>(false);
+  const { colors, currentTheme, setTheme, previewTheme } = useTheme();
+  const originalTheme = useRef(currentTheme).current;
+  const confirmedRef = useRef(false);
 
-  // Revert to original theme if the user dismisses without confirming
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       if (!confirmedRef.current) {
-        setTheme(originalThemeRef.current);
+        previewTheme(originalTheme);
       }
-    };
-  }, [setTheme]);
-
-  const handleSelect = useCallback(
-    (theme: Theme) => {
-      confirmedRef.current = true;
-      setTheme(theme);
-      dialog.close();
     },
-    [setTheme, dialog],
+    [previewTheme, originalTheme],
   );
 
-  const handleHighlight = useCallback(
-    (theme: Theme) => {
-      setTheme(theme);
-    },
-    [setTheme],
-  );
+  const handleSelect = (theme: Theme) => {
+    confirmedRef.current = true;
+    setTheme(theme);
+    dialog.close();
+  };
 
   return (
     <DialogSearchList
       items={THEMES}
+      initialItem={originalTheme}
       onSelect={handleSelect}
-      onHighlight={handleHighlight}
-      filterFn={(t, query) =>
-        t.name.toLowerCase().includes(query.toLowerCase())
+      onHighlight={previewTheme}
+      filterFn={(theme, query) =>
+        theme.name.toLowerCase().includes(query.toLowerCase())
       }
       renderItem={(theme, isSelected) => (
-        <text selectable={false} fg={isSelected ? "black" : "white"}>
-          {theme.name === originalThemeRef.current.name
-            ? "\u0020\u2022\u0020"
-            : "\u0020\u0020\u0020"}
+        <text
+          selectable={false}
+          fg={isSelected ? colors.selectionText : colors.text}
+        >
+          {theme.name === originalTheme.name ? " • " : "   "}
           {theme.name}
         </text>
       )}
-      getKey={(t) => t.name}
+      getKey={(theme) => theme.name}
       placeholder="Search themes"
       emptyText="No matching themes"
     />
   );
-};
+}

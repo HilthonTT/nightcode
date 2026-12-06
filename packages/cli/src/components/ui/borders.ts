@@ -1,0 +1,27 @@
+import type { BorderCharacters } from "@opentui/core";
+
+export const EmptyBorder: BorderCharacters = {
+  topLeft: "",
+  bottomLeft: "",
+  vertical: "",
+  topRight: "",
+  bottomRight: "",
+  horizontal: " ",
+  bottomT: "",
+  topT: "",
+  cross: "",
+  leftT: "",
+  rightT: "",
+};
+
+/** A single heavy vertical bar, used for accent edges. */
+export const SplitBorderChars: BorderCharacters = {
+  ...EmptyBorder,
+  vertical: "┃",
+};
+
+/** Accent bar that tapers at the bottom, used beside the prompt. */
+export const PromptBorderChars: BorderCharacters = {
+  ...SplitBorderChars,
+  bottomLeft: "╹",
+};
