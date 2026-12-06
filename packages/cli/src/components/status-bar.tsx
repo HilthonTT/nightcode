@@ -1,10 +1,13 @@
 import { TextAttributes } from "@opentui/core";
 import { useApp, usePromptConfig, useTheme } from "../providers";
 
-/** Mode › model on the left, working directory on the right. */
-export function StatusBar() {
+/**
+ * Mode › model · effort on the left; usage (in a session) and the working
+ * directory on the right.
+ */
+export function StatusBar({ extra }: { extra?: string }) {
   const { colors } = useTheme();
-  const { agent, model } = usePromptConfig();
+  const { agent, model, effectiveEffort } = usePromptConfig();
   const { cwd } = useApp();
 
   return (
@@ -17,8 +20,16 @@ export function StatusBar() {
           ›
         </text>
         <text fg={colors.text}>{model.label}</text>
+        {effectiveEffort && (
+          <text fg={colors.textMuted}>· {effectiveEffort}</text>
+        )}
       </box>
-      <box flexShrink={1} overflow="hidden">
+      <box flexDirection="row" gap={2} flexShrink={1} overflow="hidden">
+        {extra && (
+          <text fg={colors.textMuted} wrapMode="none" flexShrink={0}>
+            {extra}
+          </text>
+        )}
         <text fg={colors.textMuted} wrapMode="none">
           {cwd}
         </text>

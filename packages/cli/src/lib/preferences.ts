@@ -8,9 +8,11 @@ export type Preferences = {
   agentMode?: string;
   /** Id of the selected model (see config/models). */
   modelId?: string;
+  /** Picked effort level; unset means the model's default. */
+  effort?: string;
 };
 
-const STRING_KEYS = ["themeName", "agentMode", "modelId"] as const;
+const STRING_KEYS = ["themeName", "agentMode", "modelId", "effort"] as const;
 
 export type PreferencesStore = {
   load: () => Preferences;

@@ -1,4 +1,6 @@
 import { createContext, type ReactNode, useContext, useMemo } from "react";
+import type { HistoryStore } from "../lib/history";
+import type { ProjectSettingsStore } from "../lib/project-settings";
 
 export type AppContextValue = {
   /** Tear down the renderer and quit. */
@@ -9,6 +11,10 @@ export type AppContextValue = {
   root: string;
   /** Told about every prompt the user sends (for embedding and tests). */
   onPrompt: (text: string) => void;
+  /** Prompts sent before, for ↑/↓ recall. */
+  history: HistoryStore;
+  /** `.nightcode/settings.json` of the project (permission rules). */
+  projectSettings: ProjectSettingsStore;
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -19,10 +25,12 @@ export function AppContextProvider({
   cwd,
   root,
   onPrompt,
+  history,
+  projectSettings,
 }: AppContextValue & { children: ReactNode }) {
   const value = useMemo(
-    () => ({ exit, cwd, root, onPrompt }),
-    [exit, cwd, root, onPrompt],
+    () => ({ exit, cwd, root, onPrompt, history, projectSettings }),
+    [exit, cwd, root, onPrompt, history, projectSettings],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

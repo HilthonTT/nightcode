@@ -1,6 +1,7 @@
 import type {
   DialogContextValue,
   PromptConfigContextValue,
+  SessionActions,
   ToastContextValue,
 } from "../providers";
 
@@ -13,6 +14,8 @@ export type CommandContext = {
   navigate: (path: string) => void;
   /** Current route, e.g. `/` or `/sessions/abc`. */
   pathname: string;
+  /** The open session's actions; null on the home screen. */
+  session: SessionActions | null;
 };
 
 export type Command = {

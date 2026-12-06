@@ -16,8 +16,11 @@ type BillableUsage = {
 };
 
 type TokenCounts = {
+  /** All input tokens, cached or not. */
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
 };
 
 const TOKENS_PER_MILLION = 1_000_000;
@@ -44,9 +47,20 @@ function getTokenCounts(usage: LanguageModelUsage): TokenCounts {
     throw new Error("Credit conversion requires input and output token counts");
   }
 
+  const count = (value: number | undefined) =>
+    value != null && Number.isFinite(value) && value > 0 ? value : 0;
+  const cacheReadTokens = count(usage.inputTokenDetails?.cacheReadTokens);
+  const cacheWriteTokens = count(usage.inputTokenDetails?.cacheWriteTokens);
+
   return {
     inputTokens,
     outputTokens,
+    // Never count more cached tokens than input tokens.
+    cacheReadTokens: Math.min(cacheReadTokens, inputTokens),
+    cacheWriteTokens: Math.min(
+      cacheWriteTokens,
+      inputTokens - Math.min(cacheReadTokens, inputTokens),
+    ),
   };
 }
 
@@ -68,13 +82,27 @@ function getModelPricing(provider: string, model: string): ModelPricing {
   return supportedModel.pricing;
 }
 
-function estimateCostUsd(
-  { inputTokens, outputTokens }: TokenCounts,
+export function estimateCostUsd(
+  { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }: TokenCounts,
   pricing: ModelPricing,
 ) {
+  // A long prompt moves the whole request to the long-context prices.
+  const long =
+    pricing.longContext && inputTokens > pricing.longContext.thresholdTokens
+      ? pricing.longContext
+      : undefined;
+  const inputPrice =
+    long?.inputUsdPerMillionTokens ?? pricing.inputUsdPerMillionTokens;
+  const outputPrice =
+    long?.outputUsdPerMillionTokens ?? pricing.outputUsdPerMillionTokens;
+  const scale = inputPrice / pricing.inputUsdPerMillionTokens;
+  const uncachedTokens = inputTokens - cacheReadTokens - cacheWriteTokens;
+
   return (
-    (inputTokens * pricing.inputUsdPerMillionTokens +
-      outputTokens * pricing.outputUsdPerMillionTokens) /
+    (uncachedTokens * inputPrice +
+      cacheReadTokens * pricing.cacheReadUsdPerMillionTokens * scale +
+      cacheWriteTokens * pricing.cacheWriteUsdPerMillionTokens * scale +
+      outputTokens * outputPrice) /
     TOKENS_PER_MILLION
   );
 }

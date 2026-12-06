@@ -218,7 +218,7 @@ describe("short terminals", () => {
     expect(frame).toContain("Build › opus-5-5");
 
     // Arrowing to the last command scrolls it into view.
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 12; i++) {
       await app.step(() => app.mockInput.pressArrow("down"));
     }
     expect(selectedRows(app)[0]).toStartWith("/exit");
@@ -391,6 +391,7 @@ describe("agent loop", () => {
   test("esc stops a running tool and nothing more is sent", async () => {
     const app = await start({
       server: { toolCall: { toolName: "bash", input: { command: "sleep 5" } } },
+      allow: ["bash(sleep 5)"],
     });
     await app.step(() => app.mockInput.typeText("run it"));
     await app.step(() => app.mockInput.pressEnter());
@@ -555,5 +556,190 @@ describe("command menu extras", () => {
     expect(app.frame()).toContain("tab switch mode");
     await app.step(() => app.mockInput.typeText("/"));
     expect(app.frame()).toContain("tab complete");
+  });
+});
+
+describe("approvals, diffs and undo", () => {
+  type ChatBody = {
+    messages: { role: string; parts: { type: string; state?: string }[] }[];
+  };
+  const chatRequests = (app: App) =>
+    app.server.requests.filter((r) => r.path === "/chat");
+  const toolStates = (body: unknown) =>
+    (body as ChatBody).messages.flatMap((m) =>
+      m.parts.filter((p) => p.type.startsWith("tool-")).map((p) => p.state),
+    );
+  const edit = {
+    toolName: "editFile",
+    input: { path: "src/app.ts", oldString: "a = 1", newString: "a = 2" },
+  };
+
+  let dir: string;
+  let previousCwd: string;
+  const appFile = () => Bun.file(join(dir, "src", "app.ts")).text();
+
+  // The agent's tools work in process.cwd().
+  beforeEach(() => {
+    previousCwd = process.cwd();
+    dir = mkdtempSync(join(tmpdir(), "nightcode-edits-"));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "app.ts"), "const a = 1;\n");
+    process.chdir(dir);
+  });
+  afterEach(() => {
+    process.chdir(previousCwd);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("an edit waits for approval with a diff, then /undo restores it", async () => {
+    const app = await start({ root: dir, server: { toolCall: edit } });
+    await app.step(() => app.mockInput.typeText("bump a"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Make this edit to src/app.ts?");
+    expect(app.frame()).toContain("const a = 2;");
+    expect(await appFile()).toBe("const a = 1;\n");
+
+    await app.step(() => app.mockInput.typeText("1"));
+    await app.waitForText("Hello from the agent");
+    expect(await appFile()).toBe("const a = 2;\n");
+    // The transcript keeps the diff of the edit.
+    expect(app.frame()).toContain("Edit file src/app.ts");
+    expect(app.frame()).toContain("const a = 2;");
+
+    await app.step(() => app.mockInput.typeText("/undo"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Restored 1 file");
+    expect(await appFile()).toBe("const a = 1;\n");
+
+    // The model hears about the undo with the next prompt (not shown).
+    await app.step(() => app.mockInput.typeText("ok"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitFor(() => chatRequests(app).length >= 3, "the next prompt");
+    expect(JSON.stringify(chatRequests(app)[2]!.body)).toContain(
+      "undid your file changes",
+    );
+    expect(app.frame()).not.toContain("nightcode-note");
+  });
+
+  test("denying stops the agent and tells it why", async () => {
+    const app = await start({ root: dir, server: { toolCall: edit } });
+    await app.step(() => app.mockInput.typeText("bump a"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Make this edit");
+    await app.pressEscape();
+    await app.waitForText("The user denied this tool call");
+    await app.step(() => Bun.sleep(100));
+    expect(chatRequests(app)).toHaveLength(1);
+    expect(await appFile()).toBe("const a = 1;\n");
+
+    await app.step(() => app.mockInput.typeText("do it differently"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitFor(() => chatRequests(app).length >= 2, "the next prompt");
+    expect(toolStates(chatRequests(app)[1]!.body)).toEqual(["output-error"]);
+  });
+
+  test("'always' saves a bash rule for the project", async () => {
+    const app = await start({
+      root: dir,
+      server: { toolCall: { toolName: "bash", input: { command: "echo hi" } } },
+    });
+    await app.step(() => app.mockInput.typeText("say hi"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Run this command?");
+    expect(app.frame()).toContain("$ echo hi");
+    await app.step(() => app.mockInput.typeText("2"));
+    await app.waitForText("Hello from the agent");
+    expect(app.projectSettings.rules().allow).toEqual(["bash(echo hi)"]);
+  });
+
+  test("allowed commands run without asking", async () => {
+    const app = await start({
+      root: dir,
+      server: { toolCall: { toolName: "bash", input: { command: "echo hi" } } },
+      allow: ["bash(echo:*)"],
+    });
+    await app.step(() => app.mockInput.typeText("say hi"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Hello from the agent");
+    expect(app.frame()).not.toContain("Run this command?");
+  });
+});
+
+describe("conversation extras", () => {
+  test("replies render as markdown", async () => {
+    const app = await start({
+      server: { reply: "# Plan\n\nUse **bold** and `code` here." },
+    });
+    await app.step(() => app.mockInput.typeText("plan it"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Use bold and code here.");
+    expect(app.frame()).not.toContain("**");
+  });
+
+  test("the status bar shows effort, context use and credits", async () => {
+    const app = await start({
+      server: { contextTokens: 120_000, credits: 7 },
+    });
+    expect(app.frame()).toContain("opus-5-5 · high");
+    await app.step(() => app.mockInput.typeText("hello"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("120K · 12% context · 7 credits");
+  });
+
+  test("/effort changes the effort and remembers it", async () => {
+    const app = await start();
+    await app.step(() => app.mockInput.typeText("/effort"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Select Effort");
+    await app.step(() => app.mockInput.typeText("max"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("opus-5-5 · max");
+    expect(app.store.load().effort).toBe("max");
+  });
+
+  test("↑ and ↓ walk through earlier prompts and back to the draft", async () => {
+    const app = await start({ history: ["first prompt", "second prompt"] });
+    await app.step(() => app.mockInput.typeText("draft"));
+    await app.step(() => app.mockInput.pressArrow("up"));
+    expect(app.frame()).toContain("second prompt");
+    await app.step(() => app.mockInput.pressArrow("up"));
+    expect(app.frame()).toContain("first prompt");
+    await app.step(() => app.mockInput.pressArrow("down"));
+    await app.step(() => app.mockInput.pressArrow("down"));
+    expect(app.frame()).toContain("draft");
+    expect(app.frame()).not.toContain("second prompt");
+
+    await app.step(() => app.mockInput.pressEnter());
+    expect(app.history.load().at(-1)).toBe("draft");
+  });
+
+  test("/compact replaces the conversation with a summary", async () => {
+    const app = await start();
+    await app.step(() => app.mockInput.typeText("hello"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Hello from the agent");
+    await app.step(() => app.mockInput.typeText("/compact"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Conversation compacted");
+    expect(app.frame()).toContain("The user asked for things.");
+    expect(app.frame()).not.toContain("Hello from the agent");
+  });
+
+  test("a nearly full context is compacted before the next prompt", async () => {
+    const app = await start({ server: { contextTokens: 900_000 } });
+    await app.step(() => app.mockInput.typeText("hello"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("90% context");
+    await app.step(() => app.mockInput.typeText("more"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitFor(
+      () => app.server.requests.filter((r) => r.path === "/chat").length >= 2,
+      "the next prompt",
+    );
+    const paths = app.server.requests.map((r) => r.path);
+    expect(paths.indexOf("/chat/compact")).toBeGreaterThan(-1);
+    expect(paths.lastIndexOf("/chat")).toBeGreaterThan(
+      paths.indexOf("/chat/compact"),
+    );
   });
 });

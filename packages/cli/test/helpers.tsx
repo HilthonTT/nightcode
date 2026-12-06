@@ -2,10 +2,12 @@ import { type CapturedFrame, RGBA } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import { App } from "../src/app";
+import { createMemoryHistoryStore } from "../src/lib/history";
 import {
   createMemoryPreferencesStore,
   type Preferences,
 } from "../src/lib/preferences";
+import { createMemoryProjectSettings } from "../src/lib/project-settings";
 import {
   createFakeServer,
   type FakeServer,
@@ -26,6 +28,11 @@ export type RenderAppOptions = {
   route?: string;
   /** Configures the fake API server that stands in for @nightcode/server. */
   server?: FakeServerOptions;
+  /** Permission rules, e.g. `["bash(ls)"]`; nothing is allowed by default. */
+  allow?: string[];
+  deny?: string[];
+  /** Earlier prompts for ↑/↓. */
+  history?: string[];
 };
 
 /** Polling interval and limit for `waitFor`. */
@@ -41,8 +48,13 @@ export async function renderApp({
   root,
   route,
   server: serverOptions,
+  allow,
+  deny,
+  history: initialHistory,
 }: RenderAppOptions = {}) {
   const store = createMemoryPreferencesStore(preferences);
+  const projectSettings = createMemoryProjectSettings({ allow, deny });
+  const history = createMemoryHistoryStore(initialHistory);
   // Every request the app makes goes to the fake server, never the network.
   const server: FakeServer = createFakeServer(serverOptions);
   const realFetch = globalThis.fetch;
@@ -56,6 +68,8 @@ export async function renderApp({
       root={root}
       initialEntries={route ? [route] : undefined}
       preferences={store}
+      projectSettings={projectSettings}
+      history={history}
       onExit={() => {
         exitCount++;
       }}
@@ -132,6 +146,8 @@ ${setup.captureCharFrame()}`,
     ...setup,
     store,
     prompts,
+    projectSettings,
+    history,
     server,
     waitFor,
     waitForText,

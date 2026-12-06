@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!--
+  Source of docs/social-preview.png, the GitHub social preview (1280×640).
+  Re-render with a Chromium browser, e.g.:
+    msedge --headless --hide-scrollbars --window-size=1280,640 \
+      --screenshot=docs/social-preview.png docs/social/preview.html
+  Then upload it under Settings → General → Social preview.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #0D0D12; --surface: #1A1A24; --border: #34344A; --dim: #4E4E66;
+    --text: #E6E6F0; --muted: #8A8AA3; --primary: #56D6C2; --plan: #CF8EF4;
+    --green: #82E0AA; --red: #E74C5E;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    background:
+      radial-gradient(900px 500px at 85% 110%, rgba(86,214,194,.13), transparent 60%),
+      radial-gradient(700px 420px at -5% -10%, rgba(207,142,244,.12), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+    display: flex; align-items: center; gap: 56px; padding: 0 72px;
+  }
+  .left { flex: 0 0 470px; }
+  .mark { font-size: 76px; letter-spacing: -2px; line-height: 1; }
+  .mark .night { color: var(--muted); }
+  .mark .code { font-weight: 700; }
+  .mark .cursor { display: inline-block; width: 34px; height: 64px; margin-left: 6px;
+    background: var(--primary); vertical-align: -6px; }
+  .tagline { margin-top: 28px; font-size: 27px; line-height: 1.4; color: var(--text); }
+  .tagline em { font-style: normal; color: var(--primary); }
+  .chips { margin-top: 36px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip { font-size: 17px; color: var(--muted); border: 1px solid var(--border);
+    border-radius: 999px; padding: 6px 14px; }
+
+  .term { flex: 1; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.55); font-size: 17px; }
+  .bar { display: flex; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .bar i { width: 12px; height: 12px; border-radius: 50%; background: var(--dim); }
+  .body { padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .prompt { border-left: 3px solid var(--primary); padding: 10px 14px; background: rgba(255,255,255,.03); }
+  .tool { border-left: 1px solid var(--border); padding-left: 14px; color: var(--muted); }
+  .diff { margin-top: 8px; border-radius: 6px; overflow: hidden; font-size: 16px; }
+  .diff div { padding: 2px 10px; white-space: pre; }
+  .diff .del { background: rgba(231,76,94,.16); color: var(--text); }
+  .diff .add { background: rgba(130,224,170,.15); color: var(--text); }
+  .diff .ln { color: var(--dim); margin-right: 10px; }
+  .diff .del .s { color: var(--red); } .diff .add .s { color: var(--green); }
+  .ask { border-left: 3px solid var(--primary); padding: 10px 14px; }
+  .ask b { display: block; margin-bottom: 8px; }
+  .ask .opt { color: var(--text); } .ask .sel { color: var(--primary); font-weight: 700; }
+  .status { display: flex; justify-content: space-between; color: var(--muted); font-size: 15px; padding-top: 4px; }
+  .status .mode { color: var(--primary); font-weight: 700; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <div class="mark"><span class="night">night</span><span class="code">code</span><span class="cursor"></span></div>
+    <p class="tagline">An AI coding agent for your terminal. It <em>asks before it acts</em>, shows every diff, and undoes in one command.</p>
+    <div class="chips">
+      <span class="chip">Claude Opus 5.5</span><span class="chip">GPT-5.4</span>
+      <span class="chip">OpenTUI + React</span><span class="chip">Hono</span><span class="chip">Bun</span>
+    </div>
+  </div>
+
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i></div>
+    <div class="body">
+      <div class="prompt">Add a dark mode toggle to the settings page</div>
+      <div class="tool">Read file src/settings.tsx</div>
+      <div class="ask">
+        <b>Make this edit to src/settings.tsx?</b>
+        <div class="diff">
+          <div class="del"><span class="ln">12</span><span class="s">-</span> const [theme] = useTheme();</div>
+          <div class="add"><span class="ln">12</span><span class="s">+</span> const [theme, setTheme] = useTheme();</div>
+          <div class="add"><span class="ln">13</span><span class="s">+</span> const dark = theme === "dark";</div>
+        </div>
+        <div style="margin-top:10px">
+          <div class="sel">› 1. Yes</div>
+          <div class="opt">&nbsp; 2. Yes, and allow all file edits until I quit</div>
+          <div class="opt">&nbsp; 3. No, stop and tell the agent what to do</div>
+        </div>
+      </div>
+      <div class="status"><span><span class="mode">Build</span> › opus-5-5 · high</span><span>48K · 5% context · 12 credits</span></div>
+    </div>
+  </div>
+</body>
+</html>

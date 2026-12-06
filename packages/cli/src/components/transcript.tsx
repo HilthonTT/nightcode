@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 import { agentModeOf } from "../config/agents";
 import { modelLabel } from "../config/models";
 import type { Message } from "../hooks/use-chat";
-import { BotMessage, ErrorMessage, UserMessage } from "./messages";
+import { isHiddenNote } from "../lib/notes";
+import {
+  BotMessage,
+  ErrorMessage,
+  SummaryMessage,
+  UserMessage,
+} from "./messages";
 
 type TranscriptProps = {
   messages: readonly Message[];
@@ -31,9 +37,12 @@ function ChatMessage({ message }: { message: Message }) {
 
   if (message.role === "user") {
     const text = message.parts
-      .filter((part) => part.type === "text")
-      .map((part) => part.text)
+      .filter((part) => part.type === "text" && !isHiddenNote(part.text))
+      .map((part) => (part.type === "text" ? part.text : ""))
       .join("");
+    if (message.metadata?.summary) {
+      return <SummaryMessage text={text} />;
+    }
     return <UserMessage text={text} agent={agent} />;
   }
 

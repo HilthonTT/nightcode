@@ -29,7 +29,7 @@ export function SessionsDialog() {
     let ignore = false;
     const load = async () => {
       try {
-        const res = await apiClient.sessions.$get();
+        const res = await apiClient.sessions.$get({ query: {} });
         if (!res.ok) {
           throw new Error(await getErrorMessage(res));
         }

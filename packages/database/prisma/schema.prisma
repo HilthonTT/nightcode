@@ -19,5 +19,5 @@ model Session {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   messages Json @default("[]")
-  @@index([userId])
+  @@index([userId, createdAt])
 }

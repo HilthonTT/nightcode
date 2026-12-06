@@ -39,6 +39,8 @@ type Shot = {
   server?: FakeServerOptions;
   /** Use the demo project folder for @mentions. */
   demoProject?: boolean;
+  /** Run in a folder with a real settings.tsx for the agent to edit. */
+  editProject?: boolean;
   drive: (app: App) => Promise<void>;
 };
 
@@ -57,6 +59,19 @@ function createDemoProject(dir: string): string {
   ]) {
     writeFileSync(join(root, file), "");
   }
+  return root;
+}
+
+const SETTINGS_SOURCE = `export function Settings() {
+  const [theme] = useTheme();
+  return <Page title="Settings" />;
+}
+`;
+
+function createEditProject(dir: string): string {
+  const root = join(dir, "edit-project");
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src", "settings.tsx"), SETTINGS_SOURCE);
   return root;
 }
 
@@ -180,6 +195,59 @@ const SHOTS: Shot[] = [
       await app.step(() => app.mockInput.pressArrow("down"));
     },
   },
+  {
+    name: "12-approval",
+    title: "Approving an edit, with its diff",
+    editProject: true,
+    server: {
+      toolCall: {
+        toolName: "editFile",
+        input: {
+          path: "src/settings.tsx",
+          oldString: "  const [theme] = useTheme();\n",
+          newString:
+            '  const [theme, setTheme] = useTheme();\n  const dark = theme === "dark";\n',
+        },
+      },
+    },
+    drive: async (app) => {
+      await app.step(() =>
+        app.mockInput.typeText("Add a dark mode toggle to the settings page"),
+      );
+      await app.step(() => app.mockInput.pressEnter());
+      await app.waitForText("Make this edit to src/settings.tsx?");
+      await app.step(() => Bun.sleep(2000)); // Syntax highlighting is async.
+    },
+  },
+  {
+    name: "13-markdown",
+    title: "Markdown replies, effort and usage in the status bar",
+    preferences: { themeName: "Tokyo Night" },
+    server: {
+      contextTokens: 48_200,
+      credits: 12,
+      reply: [
+        "## Why the login loops",
+        "",
+        "The **session cookie** is set on `/api` only, so the app never sees it:",
+        "",
+        "```ts",
+        'res.cookie("session", token, { path: "/" });',
+        "```",
+        "",
+        "- Set the cookie path to `/`",
+        "- Clear old cookies once on deploy",
+      ].join("\n"),
+    },
+    drive: async (app) => {
+      await app.step(() =>
+        app.mockInput.typeText("Why does the login redirect loop?"),
+      );
+      await app.step(() => app.mockInput.pressEnter());
+      await app.waitForText("12 credits");
+      await app.step(() => Bun.sleep(2000)); // Syntax highlighting is async.
+    },
+  },
 ];
 
 function css(color: RGBA, opacity = 1): string {
@@ -279,13 +347,17 @@ const workDir = mkdtempSync(join(tmpdir(), "nightcode-shots-"));
 mkdirSync(OUT_DIR, { recursive: true });
 
 try {
+  const startCwd = process.cwd();
   for (const shot of SHOTS) {
+    // The agent's tools work in process.cwd().
+    const editRoot = shot.editProject ? createEditProject(workDir) : undefined;
+    process.chdir(editRoot ?? startCwd);
     const app = await renderApp({
       width: COLS,
       height: ROWS,
       preferences: shot.preferences,
       server: shot.server,
-      root: shot.demoProject ? createDemoProject(workDir) : undefined,
+      root: shot.demoProject ? createDemoProject(workDir) : editRoot,
     });
     await shot.drive(app);
     const html = frameToHtml(app.captureSpans());
@@ -305,5 +377,6 @@ try {
     }
   }
 } finally {
+  process.chdir(import.meta.dir);
   rmSync(workDir, { recursive: true, force: true });
 }

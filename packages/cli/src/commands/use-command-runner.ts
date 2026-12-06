@@ -1,5 +1,11 @@
 import { useLocation, useNavigate } from "react-router";
-import { useApp, useDialog, usePromptConfig, useToast } from "../providers";
+import {
+  useApp,
+  useDialog,
+  usePromptConfig,
+  useSessionActions,
+  useToast,
+} from "../providers";
 import type { Command } from "./types";
 
 /**
@@ -14,6 +20,7 @@ export function useCommandRunner(): (command: Command) => void {
   const promptConfig = usePromptConfig();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const session = useSessionActions();
 
   const reportFailure = (command: Command, error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error);
@@ -32,6 +39,7 @@ export function useCommandRunner(): (command: Command) => void {
         promptConfig,
         navigate: (path) => void navigate(path),
         pathname,
+        session,
       });
       if (result instanceof Promise) {
         result.catch((error: unknown) => reportFailure(command, error));

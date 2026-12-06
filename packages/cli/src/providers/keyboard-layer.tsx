@@ -16,6 +16,7 @@ export const Layer = {
   Base: "base",
   Command: "command",
   Mention: "mention",
+  Approval: "approval",
   Dialog: "dialog",
 } as const;
 

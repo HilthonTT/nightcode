@@ -1,44 +1,19 @@
 import { Polar } from "@polar-sh/sdk";
+import { getEnv } from "../env";
+import { logger } from "./logger";
 
-type PolarServer = "sandbox" | "production";
+let polarClient: Polar | undefined;
 
-function getRequiredEnv(name: string) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`${name} environment variable is required`);
-  }
-  return value;
+function getPolar() {
+  const env = getEnv();
+  polarClient ??= new Polar({
+    accessToken: env.POLAR_ACCESS_TOKEN,
+    server: env.POLAR_SERVER,
+  });
+  return polarClient;
 }
 
-export function getPolarAccessToken() {
-  return getRequiredEnv("POLAR_ACCESS_TOKEN");
-}
-
-export function getPolarProductId() {
-  return getRequiredEnv("POLAR_PRODUCT_ID");
-}
-
-export function getPolarCreditsMeterId() {
-  return getRequiredEnv("POLAR_CREDITS_METER_ID");
-}
-
-export function getPolarServer(): PolarServer {
-  const server = process.env.POLAR_SERVER;
-  if (!server) {
-    return "sandbox";
-  }
-
-  if (server !== "sandbox" && server !== "production") {
-    throw new Error("POLAR_SERVER must be either 'sandbox' or 'production'");
-  }
-
-  return server;
-}
-
-const polar = new Polar({
-  accessToken: getPolarAccessToken(),
-  server: getPolarServer(),
-});
+const INGEST_ATTEMPTS = 3;
 
 function hasStatusCode(error: unknown): error is { statusCode: number } {
   return (
@@ -58,8 +33,8 @@ export async function createCheckoutUrl({
   customerExternalId,
   requestUrl,
 }: CreateCheckoutUrlParams) {
-  const result = await polar.checkouts.create({
-    products: [getPolarProductId()],
+  const result = await getPolar().checkouts.create({
+    products: [getEnv().POLAR_PRODUCT_ID],
     successUrl: new URL("/billing/success", requestUrl).toString(),
     externalCustomerId: customerExternalId,
     metadata: { source: "nightcode-cli" },
@@ -72,7 +47,7 @@ export async function createCustomerPortalUrl({
   customerExternalId,
   requestUrl,
 }: CreateCheckoutUrlParams) {
-  const result = await polar.customerSessions.create({
+  const result = await getPolar().customerSessions.create({
     externalCustomerId: customerExternalId,
     returnUrl: new URL("/billing/success", requestUrl).toString(),
   });
@@ -82,12 +57,12 @@ export async function createCustomerPortalUrl({
 
 export async function getAvailableCreditsBalance(customerExternalId: string) {
   try {
-    const customerState = await polar.customers.getStateExternal({
+    const customerState = await getPolar().customers.getStateExternal({
       externalId: customerExternalId,
     });
 
     const matchingMeters = customerState.activeMeters.filter(
-      (meter) => meter.meterId === getPolarCreditsMeterId(),
+      (meter) => meter.meterId === getEnv().POLAR_CREDITS_METER_ID,
     );
 
     if (matchingMeters.length > 1) {
@@ -120,14 +95,26 @@ export async function ingestAiUsage({
     return;
   }
 
-  await polar.events.ingest({
-    events: [
-      {
-        name: "nightcode_usage",
-        externalId: eventId,
-        externalCustomerId,
-        metadata: { credits },
-      },
-    ],
-  });
+  // The event id makes retries safe: Polar ignores an id it already has.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await getPolar().events.ingest({
+        events: [
+          {
+            name: "nightcode_usage",
+            externalId: eventId,
+            externalCustomerId,
+            metadata: { credits },
+          },
+        ],
+      });
+      return;
+    } catch (error) {
+      if (attempt >= INGEST_ATTEMPTS) {
+        throw error;
+      }
+      logger.warn("Retrying Polar usage ingest", { eventId, attempt, error });
+      await Bun.sleep(250 * 2 ** attempt);
+    }
+  }
 }

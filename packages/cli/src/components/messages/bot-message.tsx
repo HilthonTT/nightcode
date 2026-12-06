@@ -3,6 +3,8 @@ import prettyMs from "pretty-ms";
 import type { AgentMode } from "../../config/agents";
 import type { Message } from "../../hooks/use-chat";
 import { useTheme } from "../../providers";
+import { FileDiff } from "../file-diff";
+import { Markdown } from "../markdown";
 import { ThinBorderChars } from "../ui/borders";
 
 type MessagePart = Message["parts"][number];
@@ -35,10 +37,32 @@ function formatToolArgs(part: ToolPart): string {
   if (!("input" in part) || part.input == null) {
     return "";
   }
+  // File contents belong in the diff, not on the title line.
+  const name = toolName(part);
+  if (
+    (name === "writeFile" || name === "editFile") &&
+    typeof part.input === "object" &&
+    "path" in part.input
+  ) {
+    return String(part.input.path);
+  }
   if (typeof part.input !== "object") {
     return String(part.input);
   }
   return Object.values(part.input).map(String).join(" ");
+}
+
+/** The diff a finished file edit returned, if any. */
+export function editDiff(
+  part: ToolPart,
+): { path: string; diff: string } | null {
+  if (part.state !== "output-available") {
+    return null;
+  }
+  const output = part.output as { path?: unknown; diff?: unknown } | null;
+  return typeof output?.diff === "string" && typeof output.path === "string"
+    ? { path: output.path, diff: output.diff }
+    : null;
 }
 
 function toolName(part: ToolPart): string {
@@ -82,9 +106,11 @@ export function BotMessage({
         if (isToolPart(part)) {
           const pending =
             part.state !== "output-available" && part.state !== "output-error";
+          const diff = editDiff(part);
           return (
             <box
               key={part.toolCallId}
+              flexDirection="column"
               border={["left"]}
               borderColor={colors.thinkingBorder}
               customBorderChars={ThinBorderChars}
@@ -98,6 +124,7 @@ export function BotMessage({
                   <span fg={colors.error}> {part.errorText}</span>
                 ) : null}
               </text>
+              {diff && <FileDiff diff={diff.diff} path={diff.path} />}
             </box>
           );
         }
@@ -106,9 +133,10 @@ export function BotMessage({
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: parts only append
             <box key={`text-${i}`} paddingX={3}>
-              <text fg={colors.text} wrapMode="word">
-                {part.text}
-              </text>
+              <Markdown
+                content={part.text}
+                streaming={part.state === "streaming"}
+              />
             </box>
           );
         }

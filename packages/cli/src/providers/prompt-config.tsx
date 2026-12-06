@@ -1,3 +1,4 @@
+import { type Effort, effortSchema, resolveEffort } from "@nightcode/shared";
 import {
   createContext,
   type ReactNode,
@@ -22,6 +23,11 @@ export type PromptConfigContextValue = {
   setAgent: (agent: AgentMode) => void;
   cycleAgent: () => void;
   setModel: (model: Model) => void;
+  /** The user's pick; undefined means the model's default. */
+  effort: Effort | undefined;
+  /** What will actually be sent for the current model, if it takes effort. */
+  effectiveEffort: Effort | undefined;
+  setEffort: (effort: Effort | undefined) => void;
 };
 
 const PromptConfigContext = createContext<PromptConfigContextValue | null>(
@@ -46,6 +52,20 @@ export function PromptConfigProvider({
     () => findModel(initial.modelId) ?? DEFAULT_MODEL,
   );
 
+  const [effort, setEffortState] = useState<Effort | undefined>(() => {
+    const parsed = effortSchema.safeParse(initial.effort);
+    return parsed.success ? parsed.data : undefined;
+  });
+
+  const setEffort = useCallback(
+    (next: Effort | undefined) => {
+      setEffortState(next);
+      // An empty string clears the saved pick.
+      preferences.update({ effort: next ?? "" });
+    },
+    [preferences],
+  );
+
   const setAgent = useCallback(
     (next: AgentMode) => {
       setAgentState(next);
@@ -68,8 +88,17 @@ export function PromptConfigProvider({
   );
 
   const value = useMemo<PromptConfigContextValue>(
-    () => ({ agent, model, setAgent, cycleAgent, setModel }),
-    [agent, model, setAgent, cycleAgent, setModel],
+    () => ({
+      agent,
+      model,
+      setAgent,
+      cycleAgent,
+      setModel,
+      effort,
+      effectiveEffort: resolveEffort(model.id, effort),
+      setEffort,
+    }),
+    [agent, model, setAgent, cycleAgent, setModel, effort, setEffort],
   );
 
   return (

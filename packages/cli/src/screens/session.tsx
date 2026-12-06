@@ -1,4 +1,8 @@
-import type { ModeType, SupportedChatModelId } from "@nightcode/shared";
+import {
+  findSupportedChatModel,
+  type ModeType,
+  type SupportedChatModelId,
+} from "@nightcode/shared";
 import type { InferResponseType } from "hono/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
@@ -9,11 +13,15 @@ import { Transcript } from "../components/transcript";
 import { MAX_AGENT_STEPS, type Message, useChat } from "../hooks/use-chat";
 import { apiClient } from "../lib/api-client";
 import { getErrorMessage } from "../lib/http-errors";
+import { collectProjectContext } from "../lib/project-context";
+import { AUTO_COMPACT_AT, formatUsage, sessionUsage } from "../lib/usage";
 import {
   Layer,
+  type SessionActions,
   useApp,
   useLayerKeys,
   usePromptConfig,
+  useProvideSessionActions,
   useToast,
 } from "../providers";
 
@@ -118,14 +126,23 @@ function SessionChat({ session, initialPrompt }: SessionChatProps) {
   const [initialMessages] = useState(
     () => session.messages as unknown as Message[],
   );
-  const { agent, model } = usePromptConfig();
-  const { onPrompt } = useApp();
-  const toast = useToast();
-  const { messages, busy, paused, submit, interrupt, error } = useChat(
-    session.id,
-    initialMessages,
+  const { agent, model, effort } = usePromptConfig();
+  const { onPrompt, root } = useApp();
+  // Captured once so the system prompt (and its cache) stays the same.
+  const [context] = useState(() =>
+    collectProjectContext(root).catch(() => undefined),
   );
+  const toast = useToast();
+  const chat = useChat({
+    sessionId: session.id,
+    initialMessages,
+    context,
+  });
+  const { messages, busy, paused, submit, interrupt, error } = chat;
   const submittedInitialRef = useRef(false);
+
+  const contextWindow = findSupportedChatModel(model.id)?.contextWindow ?? 0;
+  const usage = sessionUsage(messages, contextWindow);
 
   // Stop the pending reply and tools when leaving this session.
   useEffect(
@@ -144,6 +161,26 @@ function SessionChat({ session, initialPrompt }: SessionChatProps) {
     return true;
   });
 
+  const { compact, undo } = chat;
+  const latest = useRef({ model, effort, busy });
+  latest.current = { model, effort, busy };
+  const actions = useMemo<SessionActions>(
+    () => ({
+      compact: async () => {
+        if (latest.current.busy) {
+          throw new Error("Wait for the reply to finish first");
+        }
+        await compact({
+          model: latest.current.model.id,
+          effort: latest.current.effort,
+        });
+      },
+      undo,
+    }),
+    [compact, undo],
+  );
+  useProvideSessionActions(actions);
+
   useEffect(() => {
     if (!initialPrompt || submittedInitialRef.current) {
       return;
@@ -153,8 +190,27 @@ function SessionChat({ session, initialPrompt }: SessionChatProps) {
       userText: initialPrompt.message,
       mode: initialPrompt.mode,
       model: initialPrompt.model,
+      effort,
     });
-  }, [initialPrompt, submit]);
+  }, [initialPrompt, submit, effort]);
+
+  const send = async (text: string) => {
+    // Make room first when the context is nearly full.
+    if (usage.contextShare >= AUTO_COMPACT_AT) {
+      toast.show({ message: "Context is nearly full; compacting first..." });
+      try {
+        await compact({ model: model.id, effort });
+      } catch (error) {
+        toast.show({
+          variant: "error",
+          message: `Could not compact: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        });
+      }
+    }
+    await submit({ userText: text, mode: agent.id, model: model.id, effort });
+  };
 
   const handleSubmit = (text: string) => {
     if (busy) {
@@ -162,11 +218,17 @@ function SessionChat({ session, initialPrompt }: SessionChatProps) {
       return false;
     }
     onPrompt(text);
-    void submit({ userText: text, mode: agent.id, model: model.id });
+    void send(text);
   };
 
   return (
-    <SessionShell onSubmit={handleSubmit} busy={busy} interruptible={busy}>
+    <SessionShell
+      onSubmit={handleSubmit}
+      busy={busy}
+      busyLabel={chat.compacting ? "Compacting" : undefined}
+      interruptible={busy && !chat.compacting}
+      status={formatUsage(usage) ?? undefined}
+    >
       <Transcript messages={messages} error={error?.message}>
         {paused && !busy && (
           <Notice>

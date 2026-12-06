@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { usePromptConfig, useTheme } from "../providers";
+import { ApprovalPrompt } from "./approval-prompt";
 import { CompactHeader } from "./header";
 import { InputBar } from "./input-bar";
 import { Spinner } from "./spinner";
@@ -14,6 +15,10 @@ type SessionShellProps = {
   busy?: boolean;
   /** Esc stops the reply (shown as a hint while busy). */
   interruptible?: boolean;
+  /** What the spinner says (default "Working"). */
+  busyLabel?: string;
+  /** Usage shown in the status bar, e.g. "12% context · 34 credits". */
+  status?: string;
 };
 
 /** Conversation layout: title bar, transcript, and the prompt docked below. */
@@ -23,6 +28,8 @@ export function SessionShell({
   inputDisabled = false,
   busy = false,
   interruptible = false,
+  busyLabel = "Working",
+  status,
 }: SessionShellProps) {
   const { colors } = useTheme();
   const { agent } = usePromptConfig();
@@ -31,7 +38,7 @@ export function SessionShell({
     <box flexDirection="row" gap={1}>
       <Spinner color={colors[agent.colorKey]} />
       <text selectable={false} fg={colors.textMuted}>
-        Working
+        {busyLabel}
       </text>
       {interruptible && (
         <KeyHints hints={[{ keys: "esc", label: "interrupt" }]} />
@@ -45,11 +52,20 @@ export function SessionShell({
       <box flexDirection="column" flexGrow={1} flexShrink={1}>
         {children}
       </box>
-      <box width="100%" paddingX={2} paddingBottom={1} flexShrink={0}>
+      <box
+        flexDirection="column"
+        width="100%"
+        paddingX={2}
+        paddingBottom={1}
+        gap={1}
+        flexShrink={0}
+      >
+        <ApprovalPrompt />
         <InputBar
           onSubmit={onSubmit}
           disabled={inputDisabled}
           activity={activity}
+          status={status}
         />
       </box>
     </box>

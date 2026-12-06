@@ -6,8 +6,10 @@ import {
   RouterProvider,
 } from "react-router";
 import { ErrorBoundary } from "./components/error-boundary";
+import type { HistoryStore } from "./lib/history";
 import { displayPath } from "./lib/paths";
 import type { PreferencesStore } from "./lib/preferences";
+import type { ProjectSettingsStore } from "./lib/project-settings";
 import { AppProviders, useTheme } from "./providers";
 import { Home } from "./screens/home";
 import { NewSession } from "./screens/new-session";
@@ -26,6 +28,10 @@ type AppProps = {
   root?: string;
   /** Starting route(s), e.g. `["/sessions/abc"]`. Defaults to home. */
   initialEntries?: string[];
+  /** Prompt history; defaults to ~/.nightcode/history.json. */
+  history?: HistoryStore;
+  /** Permission rules; defaults to <root>/.nightcode/settings.json. */
+  projectSettings?: ProjectSettingsStore;
 };
 
 export function App({
@@ -36,6 +42,8 @@ export function App({
   cwd = displayPath(process.cwd()),
   root = process.cwd(),
   initialEntries,
+  history,
+  projectSettings,
 }: AppProps) {
   // Providers live inside the router so dialogs and commands can navigate.
   const [router] = useState(() =>
@@ -47,6 +55,8 @@ export function App({
           onPrompt={onPrompt}
           cwd={cwd}
           root={root}
+          history={history}
+          projectSettings={projectSettings}
         >
           <Screen />
         </AppProviders>,

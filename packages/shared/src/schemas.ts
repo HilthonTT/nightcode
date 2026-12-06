@@ -93,3 +93,25 @@ export type ToolContracts = typeof buildToolContracts;
 export function getToolContracts(mode: ModeType) {
   return mode === Mode.PLAN ? readOnlyToolContracts : buildToolContracts;
 }
+
+/**
+ * What the CLI knows about the user's machine and project, captured once per
+ * session so the system prompt (and its prompt cache) stays the same.
+ */
+export const projectContextSchema = z.object({
+  platform: z.string().max(50),
+  shell: z.string().max(50),
+  cwd: z.string().max(1000),
+  /** YYYY-MM-DD */
+  date: z.string().max(20),
+  gitBranch: z.string().max(200).optional(),
+  /** `git status --short`, truncated. */
+  gitStatus: z.string().max(4000).optional(),
+  /** AGENTS.md (or CLAUDE.md) from the project, truncated. */
+  instructions: z.string().max(40_000).optional(),
+});
+
+export type ProjectContext = z.infer<typeof projectContextSchema>;
+
+/** A summary that replaced the conversation before it (see /compact). */
+export const SUMMARY_PREFIX = "Summary of the conversation so far:";

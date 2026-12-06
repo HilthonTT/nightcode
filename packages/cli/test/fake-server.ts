@@ -31,6 +31,10 @@ export type FakeServerOptions = {
   toolCall?: { toolName: string; input: unknown };
   /** How many steps call `toolCall` before the text reply (default 1). */
   toolSteps?: number;
+  /** Prompt plus output reported for each step (drives the usage display). */
+  contextTokens?: number;
+  /** Credits reported for each step. */
+  credits?: number;
 };
 
 export function fakeSession(
@@ -115,7 +119,16 @@ export function createFakeServer(options: FakeServerOptions = {}) {
       {
         type: "finish",
         finishReason: callTool ? "tool-calls" : "stop",
-        messageMetadata: { ...metadata, durationMs: 1200 },
+        messageMetadata: {
+          ...metadata,
+          durationMs: 1200,
+          ...(options.contextTokens !== undefined
+            ? { contextTokens: options.contextTokens }
+            : {}),
+          ...(options.credits !== undefined
+            ? { credits: options.credits }
+            : {}),
+        },
       },
     ];
     const encoder = new TextEncoder();
@@ -178,6 +191,25 @@ export function createFakeServer(options: FakeServerOptions = {}) {
       return session
         ? json(session)
         : json({ error: "Session not found" }, 404);
+    }
+    if (pathname === "/chat/compact" && request.method === "POST") {
+      const session = sessions.get(body.id);
+      if (!session) {
+        return json({ error: "Session not found" }, 404);
+      }
+      const summary = {
+        id: `summary-${nextId++}`,
+        role: "user",
+        parts: [
+          {
+            type: "text",
+            text: "Summary of the conversation so far:\n\nThe user asked for things.",
+          },
+        ],
+        metadata: { summary: true },
+      };
+      session.messages = [summary];
+      return json({ messages: [summary] });
     }
     if (pathname === "/chat" && request.method === "POST") {
       return chatReply(body, request.signal);

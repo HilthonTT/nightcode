@@ -10,6 +10,7 @@ import {
   findExactCommand,
   useCommandRunner,
 } from "../../commands";
+import type { HistoryStore } from "../../lib/history";
 import { applyMention, type MentionCandidate } from "../../lib/mentions";
 import {
   Layer,
@@ -43,6 +44,7 @@ const PROMPT_HINTS: readonly KeyHint[] = [
   { keys: "enter", label: "send" },
   { keys: "shift+enter", label: "new line" },
   { keys: "tab", label: "switch mode" },
+  { keys: "↑", label: "history" },
   { keys: "/", label: "commands" },
   { keys: "@", label: "files" },
 ];
@@ -69,18 +71,22 @@ type InputBarProps = {
    * reply streams. The exit confirmation still takes precedence.
    */
   activity?: ReactNode;
+  /** Extra status (usage) on the right of the status bar. */
+  status?: string;
 };
 
 export function InputBar({
   onSubmit,
   disabled = false,
   activity,
+  status,
 }: InputBarProps) {
   const textareaRef = useRef<TextareaRenderable>(null);
   const containerRef = useRef<BoxRenderable>(null);
   const { colors } = useTheme();
   const { agent, cycleAgent } = usePromptConfig();
-  const { root } = useApp();
+  const { root, history } = useApp();
+  const recall = usePromptHistory(history);
   const { isTopLayer, setInterruptResponder } = useKeyboardLayer();
   const runCommand = useCommandRunner();
   const menu = useCommandMenu();
@@ -172,8 +178,32 @@ export function InputBar({
     if (onSubmit(value) === false) {
       return;
     }
+    recall.add(value);
     clearPrompt();
   };
+
+  // ↑ on the first line recalls older prompts, ↓ on the last line newer ones.
+  useLayerKeys(Layer.Base, (key) => {
+    const textarea = textareaRef.current;
+    if (disabled || !textarea || (key.name !== "up" && key.name !== "down")) {
+      return false;
+    }
+    const text = textarea.plainText;
+    const cursor = textarea.cursorOffset;
+    const onFirstLine = !text.slice(0, cursor).includes("\n");
+    const onLastLine = !text.slice(cursor).includes("\n");
+    const next =
+      key.name === "up" && onFirstLine
+        ? recall.older(text)
+        : key.name === "down" && onLastLine
+          ? recall.newer()
+          : undefined;
+    if (next === undefined) {
+      return false;
+    }
+    setPrompt(next);
+    return true;
+  });
 
   // Tab on the prompt switches agent mode; in the menu it completes.
   useLayerKeys(Layer.Base, (key) => {
@@ -291,7 +321,7 @@ export function InputBar({
             onCursorChange={syncFromTextarea}
             onSubmit={handleSubmit}
           />
-          <StatusBar />
+          <StatusBar extra={status} />
         </box>
       </box>
       <box paddingLeft={2} height={1}>
@@ -309,6 +339,52 @@ export function InputBar({
       </box>
     </box>
   );
+}
+
+/**
+ * Walks through sent prompts like a shell: `older` steps back (saving the
+ * draft first), `newer` steps forward and finally restores the draft.
+ */
+function usePromptHistory(store: HistoryStore) {
+  const entries = useRef<readonly string[] | null>(null);
+  // Position from the end: 0 = the draft, 1 = the newest prompt, …
+  const position = useRef(0);
+  const draft = useRef("");
+
+  const load = () => {
+    entries.current ??= store.load();
+    return entries.current;
+  };
+
+  return {
+    older: (current: string): string | undefined => {
+      const list = load();
+      if (position.current >= list.length) {
+        return undefined;
+      }
+      if (position.current === 0) {
+        draft.current = current;
+      }
+      position.current++;
+      return list[list.length - position.current];
+    },
+    newer: (): string | undefined => {
+      if (position.current === 0) {
+        return undefined;
+      }
+      position.current--;
+      const list = load();
+      return position.current === 0
+        ? draft.current
+        : list[list.length - position.current];
+    },
+    add: (prompt: string) => {
+      store.add(prompt);
+      entries.current = store.load();
+      position.current = 0;
+      draft.current = "";
+    },
+  };
 }
 
 /** Two-step exit: `arm()` opens a short window in which exit is allowed. */

@@ -8,7 +8,7 @@ const app = new Hono().get("/callback", (c) => {
   const errorDescription = c.req.query("error_description");
 
   if (error) {
-    return c.text(errorDescription ?? error, 400);
+    return c.text(`Sign-in failed: ${errorDescription ?? error}`, 400);
   }
 
   if (!code || !state) {
@@ -20,9 +20,15 @@ const app = new Hono().get("/callback", (c) => {
     if (!encoded) throw new Error("Invalid state");
 
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString());
-    const port = payload.port;
+    const port: unknown = payload?.port;
 
-    if (!port || typeof port !== "number") {
+    // Only ever redirect to the CLI's own callback server on this machine.
+    if (
+      typeof port !== "number" ||
+      !Number.isInteger(port) ||
+      port < 1024 ||
+      port > 65535
+    ) {
       throw new Error("Invalid port in state");
     }
 

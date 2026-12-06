@@ -1,10 +1,48 @@
-import type { ModeType } from "@nightcode/shared";
+import type { ModeType, ProjectContext } from "@nightcode/shared";
 
 type SystemPromptParams = {
   mode: ModeType;
+  /** The user's machine and project; fixed for the session. */
+  context?: ProjectContext;
 };
 
-export function buildSystemPrompt({ mode }: SystemPromptParams): string {
+/** The environment block: tells the model where it is running. */
+export function buildContextSection(context: ProjectContext): string {
+  const lines = [
+    "## Environment",
+    `- Working directory: ${context.cwd}`,
+    `- Platform: ${context.platform}`,
+    `- Shell for the bash tool: ${context.shell}`,
+    `- Date: ${context.date}`,
+  ];
+  if (context.gitBranch) {
+    lines.push(`- Git branch: ${context.gitBranch}`);
+  }
+  if (context.gitStatus !== undefined) {
+    lines.push(
+      "",
+      "Git status at the start of the session (a snapshot; it will not update):",
+      "```",
+      context.gitStatus.trim() || "(clean)",
+      "```",
+    );
+  }
+  if (context.instructions?.trim()) {
+    lines.push(
+      "",
+      "## Project instructions",
+      "The project's AGENTS.md. Follow these instructions unless the user says otherwise:",
+      "",
+      context.instructions.trim(),
+    );
+  }
+  return lines.join("\n");
+}
+
+export function buildSystemPrompt({
+  mode,
+  context,
+}: SystemPromptParams): string {
   const parts: string[] = [];
 
   parts.push(`You are an expert software engineer working as a coding assistant inside a terminal application.
@@ -63,5 +101,9 @@ export function buildSystemPrompt({ mode }: SystemPromptParams): string {
     4. **Use editFile for small changes** to existing files. Only use writeFile when creating new files or rewriting most of a file.`);
   }
 
-  return parts.join("\n");
+  if (context) {
+    parts.push(buildContextSection(context));
+  }
+
+  return parts.join("\n\n");
 }

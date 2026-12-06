@@ -1,4 +1,5 @@
 import { AgentDialog } from "../components/dialogs/agent-dialog";
+import { EffortDialog } from "../components/dialogs/effort-dialog";
 import { ModelDialog } from "../components/dialogs/model-dialog";
 import { SessionsDialog } from "../components/dialogs/sessions-dialog";
 import { ThemeDialog } from "../components/dialogs/theme-dialog";
@@ -30,6 +31,46 @@ export const COMMANDS: readonly Command[] = [
     description: "Select AI model for generation",
     action: ({ dialog }) =>
       dialog.open({ title: "Select Model", children: <ModelDialog /> }),
+  },
+  {
+    name: "effort",
+    description: "Set how hard the model thinks",
+    action: ({ dialog }) =>
+      dialog.open({ title: "Select Effort", children: <EffortDialog /> }),
+  },
+  {
+    name: "undo",
+    description: "Undo the file changes of the last turn",
+    action: async ({ session, toast }) => {
+      if (!session) {
+        toast.show({ message: "Nothing to undo outside a session" });
+        return;
+      }
+      const restored = await session.undo();
+      toast.show(
+        restored.length === 0
+          ? { message: "No file changes to undo" }
+          : {
+              variant: "success",
+              message: `Restored ${restored.length} ${
+                restored.length === 1 ? "file" : "files"
+              }; commands the agent ran are not undone`,
+            },
+      );
+    },
+  },
+  {
+    name: "compact",
+    description: "Summarize the conversation to free up context",
+    action: async ({ session, toast }) => {
+      if (!session) {
+        toast.show({ message: "Start a conversation first" });
+        return;
+      }
+      toast.show({ message: "Compacting conversation..." });
+      await session.compact();
+      toast.show({ variant: "success", message: "Conversation compacted" });
+    },
   },
   {
     name: "sessions",
