@@ -4,10 +4,15 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useListSelection } from "../hooks/use-list-selection";
 import { Layer, useKeyboardLayer, useTheme } from "../providers";
 import { DIALOG_CHROME_ROWS } from "../providers/dialog";
+import { type KeyHint, KeyHints } from "./ui/key-hints";
 
 const DEFAULT_MAX_VISIBLE_ITEMS = 6;
-/** Rows the list itself adds above the items: search input + gap. */
-const LIST_CHROME_ROWS = 2;
+/** Rows the list adds around the items: search input, footer and gaps. */
+const LIST_CHROME_ROWS = 4;
+const FOOTER_HINTS: readonly KeyHint[] = [
+  { keys: "↑↓", label: "move" },
+  { keys: "enter", label: "select" },
+];
 /** Hovering previews an item only after the pointer rests this long. */
 const HOVER_PREVIEW_DELAY_MS = 150;
 
@@ -131,13 +136,19 @@ export function DialogSearchList<T>({
 
   return (
     <box flexDirection="column" gap={1}>
-      <input
-        placeholder={placeholder}
-        focused={isTopLayer(Layer.Dialog)}
-        textColor={colors.text}
-        onInput={handleQueryChange}
-        onSubmit={handleSubmit}
-      />
+      <box flexDirection="row" gap={1}>
+        <text selectable={false} fg={colors.primary}>
+          ›
+        </text>
+        <input
+          flexGrow={1}
+          placeholder={placeholder}
+          focused={isTopLayer(Layer.Dialog)}
+          textColor={colors.text}
+          onInput={handleQueryChange}
+          onSubmit={handleSubmit}
+        />
+      </box>
       {filtered.length === 0 ? (
         <text fg={colors.textMuted} attributes={TextAttributes.DIM}>
           {emptyText}
@@ -166,6 +177,14 @@ export function DialogSearchList<T>({
           })}
         </scrollbox>
       )}
+      <box flexDirection="row" justifyContent="space-between">
+        <text selectable={false} fg={colors.textMuted}>
+          {filtered.length === items.length
+            ? `${items.length} items`
+            : `${filtered.length} of ${items.length}`}
+        </text>
+        <KeyHints hints={FOOTER_HINTS} />
+      </box>
     </box>
   );
 }

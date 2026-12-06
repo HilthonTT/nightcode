@@ -25,7 +25,7 @@ describe("prompt", () => {
     const app = await start();
     const frame = app.frame();
     expect(frame).toContain("Ask anything");
-    expect(frame).toContain("Build › opus-4-6");
+    expect(frame).toContain("Build › opus-5-5");
   });
 
   test("submitting text calls onPrompt and clears the prompt", async () => {
@@ -57,7 +57,7 @@ describe("command menu", () => {
     const frame = app.frame();
     expect(frame).toContain("/login");
     expect(frame).toContain("/logout");
-    expect(frame).not.toContain("/theme");
+    expect(frame).not.toContain("Change color theme");
     // Selection resets to the first match after typing.
     expect(selectedRows(app)[0]).toStartWith("/login");
   });
@@ -102,11 +102,11 @@ describe("command menu", () => {
     expect(app.prompts).toEqual([]);
   });
 
-  test("toast commands show a toast", async () => {
+  test("/new on an empty conversation says so", async () => {
     const app = await start();
     await app.step(() => app.mockInput.typeText("/new"));
     await app.step(() => app.mockInput.pressEnter());
-    expect(app.frame()).toContain("Starting new conversation...");
+    expect(app.frame()).toContain("Already in a new conversation");
   });
 });
 
@@ -169,11 +169,15 @@ describe("theme dialog", () => {
 });
 
 describe("ctrl+c", () => {
-  test("clears the prompt, then exits", async () => {
+  test("clears the prompt, then needs two presses to exit", async () => {
     const app = await start();
     await app.step(() => app.mockInput.typeText("draft"));
     await app.step(() => app.mockInput.pressCtrlC());
     expect(app.frame()).toContain("Ask anything");
+    expect(app.exitCount).toBe(0);
+
+    await app.step(() => app.mockInput.pressCtrlC());
+    expect(app.frame()).toContain("Press ctrl+c again to exit");
     expect(app.exitCount).toBe(0);
 
     await app.step(() => app.mockInput.pressCtrlC());
@@ -206,7 +210,7 @@ describe("short terminals", () => {
     const frame = app.frame();
     expect(frame).toContain("/new");
     // The prompt is still fully visible below the menu.
-    expect(frame).toContain("Build › opus-4-6");
+    expect(frame).toContain("Build › opus-5-5");
 
     // Arrowing to the last command scrolls it into view.
     for (let i = 0; i < 9; i++) {
@@ -243,5 +247,102 @@ describe("theme dialog hover", () => {
 
     await app.step(() => Bun.sleep(200));
     expect(dialogIn("Dracula")).toContain("Select Theme");
+  });
+});
+
+describe("conversation", () => {
+  test("a prompt switches to the transcript with a one-time notice", async () => {
+    const app = await start();
+    await app.step(() => app.mockInput.typeText("first question"));
+    await app.step(() => app.mockInput.pressEnter());
+    let frame = app.frame();
+    expect(frame).toContain("first question");
+    expect(frame).toContain("Build · opus-5-5");
+    expect(frame).toContain("No agent is connected yet");
+    expect(frame).toContain("/new start over");
+
+    await app.step(() => app.mockInput.typeText("second question"));
+    await app.step(() => app.mockInput.pressEnter());
+    frame = app.frame();
+    expect(frame).toContain("second question");
+    expect(frame.split("No agent is connected yet")).toHaveLength(2);
+  });
+
+  test("/new clears the conversation", async () => {
+    const app = await start();
+    await app.step(() => app.mockInput.typeText("hello"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.step(() => app.mockInput.typeText("/new"));
+    await app.step(() => app.mockInput.pressEnter());
+    const frame = app.frame();
+    expect(frame).toContain("Started a new conversation");
+    expect(frame).not.toContain("No agent is connected yet");
+    expect(frame).toContain("Your AI coding agent");
+  });
+});
+
+describe("agent mode and model", () => {
+  test("tab switches between Build and Plan and remembers it", async () => {
+    const app = await start();
+    await app.step(() => app.mockInput.pressTab());
+    expect(app.frame()).toContain("Plan › opus-5-5");
+    expect(app.store.load().agentMode).toBe("plan");
+
+    await app.step(() => app.mockInput.pressTab());
+    expect(app.frame()).toContain("Build › opus-5-5");
+  });
+
+  test("starts in the saved mode with the saved model", async () => {
+    const app = await start({
+      preferences: { agentMode: "plan", modelId: "claude-haiku-5-5" },
+    });
+    expect(app.frame()).toContain("Plan › haiku-5-5");
+  });
+
+  test("/models picks a model", async () => {
+    const app = await start({ height: 30 });
+    await app.step(() => app.mockInput.typeText("/models"));
+    await app.step(() => app.mockInput.pressEnter());
+    expect(app.frame()).toContain("Claude Opus 5.5");
+    await app.step(() => app.mockInput.typeText("sonnet"));
+    await app.step(() => app.mockInput.pressEnter());
+    expect(app.frame()).toContain("Build › sonnet-5-5");
+    expect(app.frame()).toContain("Using Claude Sonnet 5.5");
+    expect(app.store.load().modelId).toBe("claude-sonnet-5-5");
+  });
+
+  test("/agents picks a mode", async () => {
+    const app = await start({ height: 30 });
+    await app.step(() => app.mockInput.typeText("/agents"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.step(() => app.mockInput.pressArrow("down"));
+    await app.step(() => app.mockInput.pressEnter());
+    expect(app.frame()).toContain("Plan › opus-5-5");
+  });
+});
+
+describe("command menu extras", () => {
+  test("tab completes the selected command", async () => {
+    const app = await start();
+    await app.step(() => app.mockInput.typeText("/th"));
+    await app.step(() => app.mockInput.pressTab());
+    expect(app.frame()).toContain("/theme");
+    // Still in the menu: tab must not switch the agent mode.
+    expect(app.frame()).toContain("Build › opus-5-5");
+    await app.step(() => app.mockInput.pressEnter());
+    expect(app.frame()).toContain("Select Theme");
+  });
+
+  test("finds commands by description", async () => {
+    const app = await start();
+    await app.step(() => app.mockInput.typeText("/billing"));
+    expect(selectedRows(app)[0]).toStartWith("/usage");
+  });
+
+  test("shows menu key hints while open", async () => {
+    const app = await start();
+    expect(app.frame()).toContain("tab switch mode");
+    await app.step(() => app.mockInput.typeText("/"));
+    expect(app.frame()).toContain("tab complete");
   });
 });

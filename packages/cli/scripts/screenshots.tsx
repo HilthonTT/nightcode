@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type CapturedFrame, type RGBA, TextAttributes } from "@opentui/core";
+import type { Preferences } from "../src/lib/preferences";
 import { renderApp } from "../test/helpers";
 
 (
@@ -33,7 +34,7 @@ type App = Awaited<ReturnType<typeof renderApp>>;
 type Shot = {
   name: string;
   title: string;
-  preferences?: { themeName?: string };
+  preferences?: Preferences;
   drive: (app: App) => Promise<void>;
 };
 
@@ -54,14 +55,38 @@ const SHOTS: Shot[] = [
   },
   {
     name: "03-command-filter",
-    title: "Filtering commands",
+    title: "Command matches with highlighting",
     drive: async (app) => {
-      await app.step(() => app.mockInput.typeText("/lo"));
+      await app.step(() => app.mockInput.typeText("/ag"));
     },
   },
   {
-    name: "04-theme-dialog",
-    title: "Theme picker with live preview",
+    name: "04-conversation",
+    title: "Conversation in Build and Plan mode",
+    drive: async (app) => {
+      await app.step(() =>
+        app.mockInput.typeText("Add a dark mode toggle to the settings page"),
+      );
+      await app.step(() => app.mockInput.pressEnter());
+      await app.step(() => app.mockInput.pressTab());
+      await app.step(() =>
+        app.mockInput.typeText("Plan the migration from SQLite to Postgres"),
+      );
+      await app.step(() => app.mockInput.pressEnter());
+    },
+  },
+  {
+    name: "05-model-picker",
+    title: "Model picker",
+    drive: async (app) => {
+      await app.step(() => app.mockInput.typeText("/models"));
+      await app.step(() => app.mockInput.pressEnter());
+      await app.step(() => app.mockInput.pressArrow("down"));
+    },
+  },
+  {
+    name: "06-theme-dialog",
+    title: "Theme picker with swatches and live preview",
     drive: async (app) => {
       await app.step(() => app.mockInput.typeText("/theme"));
       await app.step(() => app.mockInput.pressEnter());
@@ -71,7 +96,7 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    name: "05-theme-search",
+    name: "07-theme-search",
     title: "Searching themes",
     preferences: { themeName: "Rosé Pine" },
     drive: async (app) => {
@@ -82,22 +107,22 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    name: "06-toast",
-    title: "Toast notification",
-    preferences: { themeName: "Dracula" },
+    name: "08-toast",
+    title: "Toast after switching model (Plan mode, Dracula)",
+    preferences: { themeName: "Dracula", agentMode: "plan" },
     drive: async (app) => {
-      await app.step(() => app.mockInput.typeText("/new"));
+      await app.step(() => app.mockInput.typeText("/models"));
+      await app.step(() => app.mockInput.pressEnter());
+      await app.step(() => app.mockInput.typeText("sonnet"));
       await app.step(() => app.mockInput.pressEnter());
     },
   },
   {
-    name: "07-prompt",
-    title: "Writing a prompt (Gruvbox Dark)",
+    name: "09-exit-confirm",
+    title: "Ctrl+C asks before quitting (Gruvbox Dark)",
     preferences: { themeName: "Gruvbox Dark" },
     drive: async (app) => {
-      await app.step(() =>
-        app.mockInput.typeText("Refactor the auth middleware and add tests"),
-      );
+      await app.step(() => app.mockInput.pressCtrlC());
     },
   },
 ];

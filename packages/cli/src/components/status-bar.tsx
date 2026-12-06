@@ -1,24 +1,28 @@
 import { TextAttributes } from "@opentui/core";
-import { useTheme } from "../providers";
+import { useApp, useSession, useTheme } from "../providers";
 
-type StatusBarProps = {
-  agent?: string;
-  model?: string;
-};
-
-export function StatusBar({
-  agent = "Build",
-  model = "opus-4-6",
-}: StatusBarProps) {
+/** Mode › model on the left, working directory on the right. */
+export function StatusBar() {
   const { colors } = useTheme();
+  const { agent, model } = useSession();
+  const { cwd } = useApp();
 
   return (
-    <box flexDirection="row" gap={1}>
-      <text fg={colors.primary}>{agent}</text>
-      <text attributes={TextAttributes.DIM} fg={colors.dimSeparator}>
-        ›
-      </text>
-      <text fg={colors.text}>{model}</text>
+    <box flexDirection="row" justifyContent="space-between" gap={2}>
+      <box flexDirection="row" gap={1} flexShrink={0}>
+        <text fg={colors[agent.colorKey]} attributes={TextAttributes.BOLD}>
+          {agent.label}
+        </text>
+        <text attributes={TextAttributes.DIM} fg={colors.dimSeparator}>
+          ›
+        </text>
+        <text fg={colors.text}>{model.label}</text>
+      </box>
+      <box flexShrink={1} overflow="hidden">
+        <text fg={colors.textMuted} wrapMode="none">
+          {cwd}
+        </text>
+      </box>
     </box>
   );
 }

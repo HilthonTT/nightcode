@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   COMMANDS,
   type Command,
-  filterCommands,
+  type CommandMatch,
   getCommandQuery,
+  matchCommands,
 } from "../../commands";
 import {
   type ListSelection,
@@ -13,7 +14,7 @@ import { Layer, useKeyboardLayer, useLayerKeys } from "../../providers";
 
 export type CommandMenuState = {
   isOpen: boolean;
-  commands: readonly Command[];
+  matches: readonly CommandMatch[];
   selection: ListSelection;
   selectedCommand: Command | undefined;
   /** Feed every prompt change here; it re-opens a dismissed menu. */
@@ -31,13 +32,13 @@ export function useCommandMenu(): CommandMenuState {
 
   const query = getCommandQuery(text);
   const isOpen = query !== null && !dismissed;
-  const commands = useMemo(
-    () => (query === null ? [] : filterCommands(COMMANDS, query)),
+  const matches = useMemo(
+    () => (query === null ? [] : matchCommands(COMMANDS, query)),
     [query],
   );
 
   const selection = useListSelection({
-    count: commands.length,
+    count: matches.length,
     layer: Layer.Command,
   });
 
@@ -71,9 +72,9 @@ export function useCommandMenu(): CommandMenuState {
 
   return {
     isOpen,
-    commands,
+    matches,
     selection,
-    selectedCommand: commands[selection.selectedIndex],
+    selectedCommand: matches[selection.selectedIndex]?.command,
     handleTextChange,
   };
 }

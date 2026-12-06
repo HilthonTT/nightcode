@@ -7,8 +7,12 @@ import {
   filterCommands,
   findExactCommand,
   getCommandQuery,
+  matchCommands,
 } from "../src/commands";
+import { AGENT_MODES, nextAgentMode } from "../src/config/agents";
+import { DEFAULT_MODEL } from "../src/config/models";
 import { clampIndex } from "../src/lib/list-navigation";
+import { displayPath } from "../src/lib/paths";
 import {
   createFilePreferencesStore,
   createMemoryPreferencesStore,
@@ -31,7 +35,7 @@ describe("getCommandQuery", () => {
 
 describe("filterCommands", () => {
   test("returns everything for an empty query", () => {
-    expect(filterCommands(COMMANDS, "")).toBe(COMMANDS);
+    expect(filterCommands(COMMANDS, "")).toEqual(COMMANDS);
   });
 
   test("matches name prefixes case-insensitively", () => {
@@ -138,8 +142,51 @@ describe("parsePreferences", () => {
       themeName: "Nord",
     });
     expect(parsePreferences({ themeName: null })).toEqual({});
+    expect(
+      parsePreferences({ agentMode: "plan", modelId: "claude-haiku-5-5" }),
+    ).toEqual({ agentMode: "plan", modelId: "claude-haiku-5-5" });
     expect(parsePreferences([])).toEqual({});
     expect(parsePreferences("Nord")).toEqual({});
     expect(parsePreferences(null)).toEqual({});
+  });
+});
+
+describe("matchCommands", () => {
+  test("ranks name prefix, then name substring, then description", () => {
+    const names = (q: string) =>
+      matchCommands(COMMANDS, q).map((m) => m.command.name);
+    expect(names("ag")).toEqual(["agents", "usage"]);
+    expect(names("billing")).toEqual(["usage"]);
+    // Short queries do not search descriptions.
+    expect(names("mo")).toEqual(["models"]);
+  });
+
+  test("reports where the query sits in the name", () => {
+    const [match] = matchCommands(COMMANDS, "eme");
+    expect(match?.command.name).toBe("theme");
+    expect(match?.nameMatch).toEqual({ start: 2, end: 5 });
+  });
+});
+
+describe("config", () => {
+  test("Tab order cycles through every agent mode", () => {
+    let mode = AGENT_MODES[0]!;
+    for (let i = 0; i < AGENT_MODES.length; i++) {
+      mode = nextAgentMode(mode);
+    }
+    expect(mode).toBe(AGENT_MODES[0]!);
+  });
+
+  test("the default model is Opus 5.5", () => {
+    expect(DEFAULT_MODEL.id).toBe("claude-opus-5-5");
+    expect(DEFAULT_MODEL.label).toBe("opus-5-5");
+  });
+});
+
+describe("displayPath", () => {
+  test("shortens the home directory and uses forward slashes", () => {
+    expect(displayPath("/home/ana/code/app", "/home/ana")).toBe("~/code/app");
+    expect(displayPath("/home/ana", "/home/ana")).toBe("~");
+    expect(displayPath("/home/anabel/x", "/home/ana")).toBe("/home/anabel/x");
   });
 });

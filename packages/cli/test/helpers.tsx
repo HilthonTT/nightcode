@@ -12,6 +12,8 @@ const ESCAPE_TIMEOUT_MS = 60;
 export type RenderAppOptions = {
   width?: number;
   height?: number;
+  /** Working directory shown in the status bar (fixed so frames are stable). */
+  cwd?: string;
   preferences?: Preferences;
 };
 
@@ -20,6 +22,7 @@ export async function renderApp({
   width = 100,
   height = 30,
   preferences = {},
+  cwd = "~/projects/nightcode",
 }: RenderAppOptions = {}) {
   const store = createMemoryPreferencesStore(preferences);
   const prompts: string[] = [];
@@ -27,6 +30,7 @@ export async function renderApp({
 
   const setup = await testRender(
     <App
+      cwd={cwd}
       preferences={store}
       onExit={() => {
         exitCount++;

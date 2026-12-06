@@ -4,7 +4,13 @@ import { dirname, join } from "node:path";
 
 export type Preferences = {
   themeName?: string;
+  /** Id of the selected agent mode (see config/agents). */
+  agentMode?: string;
+  /** Id of the selected model (see config/models). */
+  modelId?: string;
 };
+
+const STRING_KEYS = ["themeName", "agentMode", "modelId"] as const;
 
 export type PreferencesStore = {
   load: () => Preferences;
@@ -32,8 +38,11 @@ export function parsePreferences(value: unknown): Preferences {
     return {};
   }
   const preferences: Preferences = {};
-  if (typeof value.themeName === "string") {
-    preferences.themeName = value.themeName;
+  for (const key of STRING_KEYS) {
+    const entry = value[key];
+    if (typeof entry === "string") {
+      preferences[key] = entry;
+    }
   }
   return preferences;
 }

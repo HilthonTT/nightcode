@@ -79,6 +79,14 @@ export function useToast(): ToastContextValue {
   return value;
 }
 
+const TOAST_ICONS: Record<ToastVariant, string> = {
+  success: "✓",
+  error: "✗",
+  info: "●",
+};
+/** Border + horizontal padding + icon column. */
+const TOAST_CHROME_COLUMNS = 1 + 4 + 2;
+
 function Toast({ toast }: { toast: ActiveToast }) {
   const { colors } = useTheme();
   const { width } = useTerminalDimensions();
@@ -89,21 +97,36 @@ function Toast({ toast }: { toast: ActiveToast }) {
     info: colors.info,
   };
 
+  // Hug short messages; wrap long ones at TOAST_MAX_WIDTH.
+  const boxWidth = Math.max(
+    1,
+    Math.min(
+      TOAST_MAX_WIDTH,
+      toast.message.length + TOAST_CHROME_COLUMNS,
+      width - 4,
+    ),
+  );
+
   return (
     <box
       position="absolute"
-      top={2}
+      top={1}
       right={2}
       zIndex={200}
-      width={Math.max(1, Math.min(TOAST_MAX_WIDTH, width - 6))}
+      width={boxWidth}
+      flexDirection="row"
+      gap={1}
       paddingX={2}
       paddingY={1}
       backgroundColor={colors.surface}
       borderColor={accent[toast.variant]}
-      border={["left", "right"]}
+      border={["left"]}
       customBorderChars={SplitBorderChars}
     >
-      <text fg={colors.text} wrapMode="word" width="100%">
+      <text fg={accent[toast.variant]} flexShrink={0}>
+        {TOAST_ICONS[toast.variant]}
+      </text>
+      <text fg={colors.text} wrapMode="word" flexGrow={1} flexShrink={1}>
         {toast.message}
       </text>
     </box>

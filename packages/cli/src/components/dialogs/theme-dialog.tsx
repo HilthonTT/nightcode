@@ -40,17 +40,37 @@ export function ThemeDialog() {
       onHighlight={previewTheme}
       filterFn={matchesTheme}
       renderItem={(theme, isSelected) => (
-        <text
-          selectable={false}
-          fg={isSelected ? colors.selectionText : colors.text}
-        >
-          {theme.name === originalTheme.name ? " • " : "   "}
-          {theme.name}
-        </text>
+        <box flexDirection="row" width="100%" justifyContent="space-between">
+          <text
+            selectable={false}
+            fg={isSelected ? colors.selectionText : colors.text}
+          >
+            {theme.name === originalTheme.name ? " • " : "   "}
+            {theme.name}
+          </text>
+          <ThemeSwatch theme={theme} />
+        </box>
       )}
       getKey={themeKey}
       placeholder="Search themes"
       emptyText="No matching themes"
     />
+  );
+}
+
+const SWATCH_KEYS = ["primary", "selection", "success", "error"] as const;
+
+/** A theme's key colors drawn on its own background. */
+function ThemeSwatch({ theme }: { theme: Theme }) {
+  const { background } = theme.colors;
+  return (
+    <text selectable={false} bg={background}>
+      {SWATCH_KEYS.map((key) => (
+        <span key={key} fg={theme.colors[key]} bg={background}>
+          {" ●"}
+        </span>
+      ))}
+      <span bg={background}> </span>
+    </text>
   );
 }

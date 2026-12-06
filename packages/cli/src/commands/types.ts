@@ -1,10 +1,15 @@
-import type { DialogContextValue, ToastContextValue } from "../providers";
+import type {
+  DialogContextValue,
+  SessionContextValue,
+  ToastContextValue,
+} from "../providers";
 
 /** Services a command may use when it runs. */
 export type CommandContext = {
   exit: () => void;
   toast: ToastContextValue;
   dialog: DialogContextValue;
+  session: SessionContextValue;
 };
 
 export type Command = {

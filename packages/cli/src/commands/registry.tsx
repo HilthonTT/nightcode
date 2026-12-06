@@ -1,3 +1,5 @@
+import { AgentDialog } from "../components/dialogs/agent-dialog";
+import { ModelDialog } from "../components/dialogs/model-dialog";
 import { ThemeDialog } from "../components/dialogs/theme-dialog";
 import type { Command } from "./types";
 
@@ -5,31 +7,32 @@ export const COMMANDS: readonly Command[] = [
   {
     name: "new",
     description: "Start a new conversation",
-    action: ({ toast }) =>
-      toast.show({ message: "Starting new conversation..." }),
+    action: ({ session, toast }) => {
+      if (session.messages.length === 0) {
+        toast.show({ message: "Already in a new conversation" });
+        return;
+      }
+      session.clear();
+      toast.show({ message: "Started a new conversation", variant: "success" });
+    },
   },
   {
     name: "agents",
-    description: "Switch agents",
+    description: "Switch agent mode (also: tab)",
     action: ({ dialog }) =>
-      dialog.open({
-        title: "Select Agent",
-        children: <text>Agent selection coming soon...</text>,
-      }),
+      dialog.open({ title: "Select Agent", children: <AgentDialog /> }),
   },
   {
     name: "models",
     description: "Select AI model for generation",
     action: ({ dialog }) =>
-      dialog.open({
-        title: "Select Model",
-        children: <text>Model selection coming soon...</text>,
-      }),
+      dialog.open({ title: "Select Model", children: <ModelDialog /> }),
   },
   {
     name: "sessions",
     description: "Browse past sessions",
-    action: ({ toast }) => toast.show({ message: "Loading sessions..." }),
+    action: ({ toast }) =>
+      toast.show({ message: "Session history is not available yet" }),
   },
   {
     name: "theme",
