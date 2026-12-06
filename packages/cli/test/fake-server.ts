@@ -27,6 +27,10 @@ export type FakeServerOptions = {
   createError?: string;
   /** Keep chat replies open until `release()` is called. */
   holdReplies?: boolean;
+  /** The agent calls this tool on each step before it answers. */
+  toolCall?: { toolName: string; input: unknown };
+  /** How many steps call `toolCall` before the text reply (default 1). */
+  toolSteps?: number;
 };
 
 export function fakeSession(
@@ -52,32 +56,67 @@ export function createFakeServer(options: FakeServerOptions = {}) {
       headers: { "content-type": "application/json" },
     });
 
+  // Steps taken on the current prompt, to decide between tool call and text.
+  let step = 0;
+  let replyId = "";
+
   const chatReply = (
-    body: { mode?: string; model?: string },
+    body: {
+      mode?: string;
+      model?: string;
+      messages?: { role: string }[];
+    },
     signal: AbortSignal,
   ) => {
     const metadata = { mode: body.mode, model: body.model };
+    const continuing = body.messages?.at(-1)?.role === "assistant";
+    if (continuing) {
+      step++;
+    } else {
+      step = 0;
+      replyId = `reply-${nextId++}`;
+    }
+    const callTool =
+      options.toolCall !== undefined && step < (options.toolSteps ?? 1);
+    const content = callTool
+      ? [
+          {
+            type: "tool-input-available",
+            toolCallId: `call-${nextId++}`,
+            toolName: options.toolCall!.toolName,
+            input: options.toolCall!.input,
+          },
+        ]
+      : [
+          ...(options.reasoning
+            ? [
+                { type: "reasoning-start", id: "r1" },
+                { type: "reasoning-delta", id: "r1", delta: options.reasoning },
+                { type: "reasoning-end", id: "r1" },
+              ]
+            : []),
+          { type: "text-start", id: "t1" },
+          {
+            type: "text-delta",
+            id: "t1",
+            delta: options.reply ?? "Hello from the agent",
+          },
+          { type: "text-end", id: "t1" },
+        ];
     const chunks = [
       {
         type: "start",
-        messageId: `reply-${nextId++}`,
+        messageId: replyId,
         messageMetadata: metadata,
       },
-      ...(options.reasoning
-        ? [
-            { type: "reasoning-start", id: "r1" },
-            { type: "reasoning-delta", id: "r1", delta: options.reasoning },
-            { type: "reasoning-end", id: "r1" },
-          ]
-        : []),
-      { type: "text-start", id: "t1" },
+      { type: "start-step" },
+      ...content,
+      { type: "finish-step" },
       {
-        type: "text-delta",
-        id: "t1",
-        delta: options.reply ?? "Hello from the agent",
+        type: "finish",
+        finishReason: callTool ? "tool-calls" : "stop",
+        messageMetadata: { ...metadata, durationMs: 1200 },
       },
-      { type: "text-end", id: "t1" },
-      { type: "finish", messageMetadata: { ...metadata, durationMs: 1200 } },
     ];
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({

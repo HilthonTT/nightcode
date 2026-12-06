@@ -101,8 +101,12 @@ export async function renderApp({
   };
 
   /** Keep letting async work (fetches, streams) land until `check` passes. */
-  const waitFor = async (check: () => boolean, what = "condition") => {
-    const deadline = Date.now() + WAIT_TIMEOUT_MS;
+  const waitFor = async (
+    check: () => boolean,
+    what = "condition",
+    timeoutMs = WAIT_TIMEOUT_MS,
+  ) => {
+    const deadline = Date.now() + timeoutMs;
     while (!check()) {
       if (Date.now() > deadline) {
         throw new Error(
@@ -115,8 +119,12 @@ ${setup.captureCharFrame()}`,
   };
 
   /** Wait until `text` is on screen. */
-  const waitForText = (text: string) =>
-    waitFor(() => setup.captureCharFrame().includes(text), `"${text}"`);
+  const waitForText = (text: string, timeoutMs?: number) =>
+    waitFor(
+      () => setup.captureCharFrame().includes(text),
+      `"${text}"`,
+      timeoutMs,
+    );
 
   await settle();
 

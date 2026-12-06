@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MAX_AGENT_STEPS } from "../src/hooks/use-chat";
 import { findTheme, THEMES } from "../src/theme";
 import { fakeSession } from "./fake-server";
 import { renderApp } from "./helpers";
@@ -334,6 +335,85 @@ describe("conversation", () => {
     await app.step(() => app.mockInput.pressEnter());
     await app.waitForText("Your AI coding agent");
     expect(app.frame()).not.toContain("Hello from the agent");
+  });
+});
+
+describe("agent loop", () => {
+  type ChatBody = {
+    messages: { role: string; parts: { type: string; state?: string }[] }[];
+  };
+  const chatRequests = (app: App) =>
+    app.server.requests.filter((r) => r.path === "/chat");
+  const toolStates = (body: unknown) =>
+    (body as ChatBody).messages.flatMap((m) =>
+      m.parts.filter((p) => p.type.startsWith("tool-")).map((p) => p.state),
+    );
+
+  test("runs the agent's tool and sends the result back", async () => {
+    const app = await start({
+      server: { toolCall: { toolName: "listDirectory", input: { path: "." } } },
+    });
+    await app.step(() => app.mockInput.typeText("what is here?"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Hello from the agent");
+
+    const [first, second] = chatRequests(app);
+    expect(chatRequests(app)).toHaveLength(2);
+    expect(toolStates(first!.body)).toEqual([]);
+    expect(toolStates(second!.body)).toEqual(["output-available"]);
+  });
+
+  test(`pauses after ${MAX_AGENT_STEPS} steps until the next prompt`, async () => {
+    const app = await start({
+      server: {
+        toolCall: { toolName: "listDirectory", input: { path: "." } },
+        toolSteps: 1000,
+      },
+    });
+    await app.step(() => app.mockInput.typeText("loop forever"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText(`Paused after ${MAX_AGENT_STEPS} steps`, 15_000);
+    expect(chatRequests(app)).toHaveLength(MAX_AGENT_STEPS);
+
+    // The next prompt carries the tool results the server has not seen.
+    await app.step(() => app.mockInput.typeText("keep going"));
+    await app.step(() => app.mockInput.pressEnter());
+    expect(app.frame()).not.toContain("Paused after");
+    await app.waitFor(
+      () => chatRequests(app).length > MAX_AGENT_STEPS,
+      "the next request",
+    );
+    const resumed = chatRequests(app)[MAX_AGENT_STEPS]!.body as ChatBody;
+    expect(resumed.messages.map((m) => m.role)).toEqual(["assistant", "user"]);
+    expect(toolStates(resumed).at(-1)).toBe("output-available");
+  });
+
+  test("esc stops a running tool and nothing more is sent", async () => {
+    const app = await start({
+      server: { toolCall: { toolName: "bash", input: { command: "sleep 5" } } },
+    });
+    await app.step(() => app.mockInput.typeText("run it"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitFor(
+      () =>
+        chatRequests(app).length === 1 && app.frame().includes("esc interrupt"),
+      "the tool to start",
+    );
+
+    // Busy while the tool runs: a new prompt waits in the input.
+    await app.step(() => app.mockInput.typeText("try again"));
+    await app.step(() => app.mockInput.pressEnter());
+    expect(app.frame()).toContain("Wait for the reply");
+    expect(app.frame()).toContain("try again");
+
+    await app.pressEscape();
+    await app.waitForText("Interrupted by the user");
+    await app.step(() => Bun.sleep(100));
+    expect(chatRequests(app)).toHaveLength(1);
+
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitFor(() => chatRequests(app).length >= 2, "the next request");
+    expect(toolStates(chatRequests(app)[1]!.body)).toEqual(["output-error"]);
   });
 });
 

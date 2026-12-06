@@ -63,6 +63,9 @@
         "hono": "^4.12.30",
         "zod": "^4.4.3",
       },
+      "devDependencies": {
+        "typescript": "^7.0.2",
+      },
     },
     "packages/shared": {
       "name": "@nightcode/shared",

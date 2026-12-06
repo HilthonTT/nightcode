@@ -3,9 +3,10 @@ import type { InferResponseType } from "hono/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { z } from "zod";
+import { Notice } from "../components/messages";
 import { SessionShell } from "../components/session-shell";
 import { Transcript } from "../components/transcript";
-import { type Message, useChat } from "../hooks/use-chat";
+import { MAX_AGENT_STEPS, type Message, useChat } from "../hooks/use-chat";
 import { apiClient } from "../lib/api-client";
 import { getErrorMessage } from "../lib/http-errors";
 import {
@@ -120,19 +121,18 @@ function SessionChat({ session, initialPrompt }: SessionChatProps) {
   const { agent, model } = usePromptConfig();
   const { onPrompt } = useApp();
   const toast = useToast();
-  const { messages, status, submit, abort, interrupt, error } = useChat(
+  const { messages, busy, paused, submit, interrupt, error } = useChat(
     session.id,
     initialMessages,
   );
-  const busy = status === "streaming" || status === "submitted";
   const submittedInitialRef = useRef(false);
 
-  // Stop the pending reply when leaving this session.
+  // Stop the pending reply and tools when leaving this session.
   useEffect(
     () => () => {
-      void abort();
+      void interrupt();
     },
-    [abort],
+    [interrupt],
   );
 
   // Esc stops a reply, even before its first chunk arrives.
@@ -159,7 +159,7 @@ function SessionChat({ session, initialPrompt }: SessionChatProps) {
   const handleSubmit = (text: string) => {
     if (busy) {
       toast.show({ message: "Wait for the reply, or press esc to stop it" });
-      return;
+      return false;
     }
     onPrompt(text);
     void submit({ userText: text, mode: agent.id, model: model.id });
@@ -167,7 +167,13 @@ function SessionChat({ session, initialPrompt }: SessionChatProps) {
 
   return (
     <SessionShell onSubmit={handleSubmit} busy={busy} interruptible={busy}>
-      <Transcript messages={messages} error={error?.message} />
+      <Transcript messages={messages} error={error?.message}>
+        {paused && !busy && (
+          <Notice>
+            Paused after {MAX_AGENT_STEPS} steps. Send a message to continue.
+          </Notice>
+        )}
+      </Transcript>
     </SessionShell>
   );
 }

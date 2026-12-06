@@ -8,6 +8,7 @@ import {
   type ToolContracts,
 } from "@nightcode/shared";
 import {
+  consumeStream,
   convertToModelMessages,
   createUIMessageStreamResponse,
   type InferUITools,
@@ -19,6 +20,7 @@ import {
 } from "ai";
 import { Hono } from "hono";
 import { z } from "zod";
+import { closeOpenToolCalls, countSteps } from "../lib/chat-messages";
 import { calculateCreditsForUsage } from "../lib/credits";
 import { isSupportedChatModel, resolveChatModel } from "../lib/models";
 import { ingestAiUsage } from "../lib/polar";
@@ -62,16 +64,6 @@ const submitValidator = zValidator("json", submitSchema, (result, c) => {
     return c.json({ error: "Invalid request body" }, 400);
   }
 });
-
-function hasPendingTooCalls(message: NightcodeUIMessage) {
-  return message.parts.some((part) => {
-    if (part.type === "dynamic-tool" || part.type.startsWith("tool-")) {
-      const state = (part as { state?: string }).state;
-      return state !== "output-available" && state !== "output-error";
-    }
-    return false;
-  });
-}
 
 const app = new Hono<AuthenticatedEnv>().post(
   "/",
@@ -131,6 +123,8 @@ const app = new Hono<AuthenticatedEnv>().post(
       messages: modelMessages,
       tools,
       providerOptions: resolvedModel.providerOptions,
+      // Stop generating (and paying for) a reply nobody is reading.
+      abortSignal: c.req.raw.signal,
       onEnd: (event) => {
         completedUsage = event.usage;
       },
@@ -157,24 +151,29 @@ const app = new Hono<AuthenticatedEnv>().post(
         };
       },
       async onEnd(event) {
-        if (event.isAborted) {
-          return;
+        // Save every step, including one that ends in tool calls or was
+        // stopped, so quitting mid-turn never loses the conversation.
+        try {
+          await db.session.update({
+            where: {
+              id,
+              userId,
+            },
+            data: {
+              messages: event.messages.map(
+                closeOpenToolCalls,
+              ) as unknown as Prisma.InputJsonValue,
+            },
+          });
+        } catch (error) {
+          console.error("Failed to save chat messages", {
+            error,
+            sessionId: id,
+          });
         }
 
-        if (hasPendingTooCalls(event.responseMessage)) {
-          return;
-        }
-
-        await db.session.update({
-          where: {
-            id,
-            userId,
-          },
-          data: {
-            messages: event.messages as unknown as Prisma.InputJsonValue,
-          },
-        });
-
+        // Every step is a separate request, so each one is billed. Providers
+        // report no usage for a step that was stopped part-way.
         if (!completedUsage) {
           return;
         }
@@ -188,7 +187,8 @@ const app = new Hono<AuthenticatedEnv>().post(
 
           await ingestAiUsage({
             externalCustomerId: userId,
-            eventId: `chat-messages:${event.responseMessage.id}`,
+            // One id per step: a retried request is not billed twice.
+            eventId: `chat-messages:${event.responseMessage.id}:${countSteps(event.responseMessage)}`,
             credits: billableUsage.credits,
           });
         } catch (error) {
@@ -205,7 +205,11 @@ const app = new Hono<AuthenticatedEnv>().post(
       },
     });
 
-    return createUIMessageStreamResponse({ stream });
+    return createUIMessageStreamResponse({
+      stream,
+      // Keep reading after the client disconnects so onEnd still runs.
+      consumeSseStream: consumeStream,
+    });
   },
 );
 

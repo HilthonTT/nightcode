@@ -8,7 +8,9 @@
   "scripts": {
     "dev": "bun run --hot src/index.ts",
     "build": "bun run build src/index.ts --outdir dist --target bun",
-    "postinstall": "bun run --cwd ../database db:generate"
+    "postinstall": "bun run --cwd ../database db:generate",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.16",
@@ -25,5 +27,8 @@
     "dotenv": "^17.4.2",
     "hono": "^4.12.30",
     "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }

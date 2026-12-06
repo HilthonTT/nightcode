@@ -8,7 +8,7 @@ import { KeyHints } from "./ui/key-hints";
 type SessionShellProps = {
   /** The transcript. */
   children?: ReactNode;
-  onSubmit: (text: string) => void;
+  onSubmit: (text: string) => unknown;
   inputDisabled?: boolean;
   /** A reply is on its way; shows a spinner under the prompt. */
   busy?: boolean;

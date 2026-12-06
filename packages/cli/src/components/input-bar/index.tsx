@@ -61,7 +61,8 @@ const MENTION_HINTS: readonly KeyHint[] = [
 ];
 
 type InputBarProps = {
-  onSubmit: (text: string) => void;
+  /** Return false to refuse the prompt and keep it in the input. */
+  onSubmit: (text: string) => unknown;
   disabled?: boolean;
   /**
    * Replaces the key hints under the prompt, e.g. with a spinner while a
@@ -168,7 +169,9 @@ export function InputBar({
       return;
     }
 
-    onSubmit(value);
+    if (onSubmit(value) === false) {
+      return;
+    }
     clearPrompt();
   };
 
