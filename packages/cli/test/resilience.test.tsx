@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act, useEffect } from "react";
+import { MemoryRouter } from "react-router";
 import type { Command } from "../src/commands";
 import { useCommandRunner } from "../src/commands";
 import { ErrorBoundary } from "../src/components/error-boundary";
@@ -71,12 +72,14 @@ describe("error boundary", () => {
 describe("command runner", () => {
   async function runCommand(command: Command) {
     const { captureCharFrame, renderOnce } = await render(
-      <AppProviders
-        preferences={createMemoryPreferencesStore()}
-        onExit={() => {}}
-      >
-        <RunOnMount command={command} />
-      </AppProviders>,
+      <MemoryRouter>
+        <AppProviders
+          preferences={createMemoryPreferencesStore()}
+          onExit={() => {}}
+        >
+          <RunOnMount command={command} />
+        </AppProviders>
+      </MemoryRouter>,
     );
     await act(async () => {
       await Bun.sleep(0);

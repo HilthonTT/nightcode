@@ -1,19 +1,22 @@
 import { AgentDialog } from "../components/dialogs/agent-dialog";
 import { ModelDialog } from "../components/dialogs/model-dialog";
+import { SessionsDialog } from "../components/dialogs/sessions-dialog";
 import { ThemeDialog } from "../components/dialogs/theme-dialog";
+import { clearAuth } from "../lib/auth";
+import { performLogin } from "../lib/oauth";
+import { openBillingPortal, openUpgradeCheckout } from "../lib/upgrade";
 import type { Command } from "./types";
 
 export const COMMANDS: readonly Command[] = [
   {
     name: "new",
     description: "Start a new conversation",
-    action: ({ session, toast }) => {
-      if (session.messages.length === 0) {
+    action: ({ navigate, pathname, toast }) => {
+      if (pathname === "/") {
         toast.show({ message: "Already in a new conversation" });
         return;
       }
-      session.clear();
-      toast.show({ message: "Started a new conversation", variant: "success" });
+      navigate("/");
     },
   },
   {
@@ -31,8 +34,8 @@ export const COMMANDS: readonly Command[] = [
   {
     name: "sessions",
     description: "Browse past sessions",
-    action: ({ toast }) =>
-      toast.show({ message: "Session history is not available yet" }),
+    action: ({ dialog }) =>
+      dialog.open({ title: "Sessions", children: <SessionsDialog /> }),
   },
   {
     name: "theme",
@@ -43,25 +46,40 @@ export const COMMANDS: readonly Command[] = [
   {
     name: "login",
     description: "Sign in with your browser",
-    action: ({ toast }) =>
-      toast.show({ message: "Opening browser to sign in..." }),
+    action: async ({ toast }) => {
+      toast.show({ message: "Opening browser to sign in..." });
+      await performLogin();
+      toast.show({ message: "Signed in", variant: "success" });
+    },
   },
   {
     name: "logout",
     description: "Sign out of your account",
-    action: ({ toast }) =>
-      toast.show({ message: "Signed out", variant: "success" }),
+    action: ({ toast }) => {
+      clearAuth();
+      toast.show({ message: "Signed out", variant: "success" });
+    },
   },
   {
     name: "upgrade",
     description: "Buy more credits",
-    action: ({ toast }) =>
-      toast.show({ message: "Opening credits checkout..." }),
+    action: async ({ toast }) => {
+      toast.show({ message: "Opening credits checkout..." });
+      await openUpgradeCheckout();
+      toast.show({ message: "Checkout opened in browser", variant: "success" });
+    },
   },
   {
     name: "usage",
     description: "Open billing portal in your browser",
-    action: ({ toast }) => toast.show({ message: "Opening billing portal..." }),
+    action: async ({ toast }) => {
+      toast.show({ message: "Opening billing portal..." });
+      await openBillingPortal();
+      toast.show({
+        message: "Billing portal opened in browser",
+        variant: "success",
+      });
+    },
   },
   {
     name: "exit",

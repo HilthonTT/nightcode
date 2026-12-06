@@ -3,9 +3,11 @@ import type { PreferencesStore } from "../lib/preferences";
 import { AppContextProvider } from "./app";
 import { DialogProvider } from "./dialog";
 import { KeyboardLayerProvider } from "./keyboard-layer";
-import { SessionProvider } from "./session";
+import { PromptConfigProvider } from "./prompt-config";
 import { ThemeProvider } from "./theme";
 import { ToastProvider } from "./toast";
+
+const noop = () => {};
 
 export type AppProvidersProps = {
   children: ReactNode;
@@ -13,11 +15,14 @@ export type AppProvidersProps = {
   onExit: () => void;
   /** Working directory shown in the status bar. */
   cwd?: string;
+  /** Absolute project directory (for @mentions). */
+  root?: string;
+  onPrompt?: (text: string) => void;
 };
 
 /**
  * All app-wide providers in dependency order:
- * app → theme → session → keyboard layers → toasts → dialogs. Dialog content
+ * app → theme → prompt config → keyboard layers → toasts → dialogs. Dialog content
  * can use every other provider; toasts still draw above dialogs (zIndex).
  */
 export function AppProviders({
@@ -25,17 +30,19 @@ export function AppProviders({
   preferences,
   onExit,
   cwd = "",
+  root = process.cwd(),
+  onPrompt = noop,
 }: AppProvidersProps) {
   return (
-    <AppContextProvider exit={onExit} cwd={cwd}>
+    <AppContextProvider exit={onExit} cwd={cwd} root={root} onPrompt={onPrompt}>
       <ThemeProvider preferences={preferences}>
-        <SessionProvider preferences={preferences}>
+        <PromptConfigProvider preferences={preferences}>
           <KeyboardLayerProvider onExit={onExit}>
             <ToastProvider>
               <DialogProvider>{children}</DialogProvider>
             </ToastProvider>
           </KeyboardLayerProvider>
-        </SessionProvider>
+        </PromptConfigProvider>
       </ThemeProvider>
     </AppContextProvider>
   );
@@ -57,11 +64,9 @@ export {
   useLayerKeys,
 } from "./keyboard-layer";
 export {
-  NO_AGENT_NOTICE,
-  type SessionContextValue,
-  type SessionMessage,
-  useSession,
-} from "./session";
+  type PromptConfigContextValue,
+  usePromptConfig,
+} from "./prompt-config";
 export { type ThemeContextValue, useTheme } from "./theme";
 export {
   type ToastContextValue,

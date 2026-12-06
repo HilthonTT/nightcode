@@ -6,6 +6,11 @@ import {
   createMemoryPreferencesStore,
   type Preferences,
 } from "../src/lib/preferences";
+import {
+  createFakeServer,
+  type FakeServer,
+  type FakeServerOptions,
+} from "./fake-server";
 
 const ESCAPE_TIMEOUT_MS = 60;
 
@@ -15,7 +20,17 @@ export type RenderAppOptions = {
   /** Working directory shown in the status bar (fixed so frames are stable). */
   cwd?: string;
   preferences?: Preferences;
+  /** Project directory for @mentions. */
+  root?: string;
+  /** Starting route, e.g. `/sessions/abc`. */
+  route?: string;
+  /** Configures the fake API server that stands in for @nightcode/server. */
+  server?: FakeServerOptions;
 };
+
+/** Polling interval and limit for `waitFor`. */
+const WAIT_STEP_MS = 10;
+const WAIT_TIMEOUT_MS = 2000;
 
 /** Render the full app into an in-memory terminal. */
 export async function renderApp({
@@ -23,14 +38,23 @@ export async function renderApp({
   height = 30,
   preferences = {},
   cwd = "~/projects/nightcode",
+  root,
+  route,
+  server: serverOptions,
 }: RenderAppOptions = {}) {
   const store = createMemoryPreferencesStore(preferences);
+  // Every request the app makes goes to the fake server, never the network.
+  const server: FakeServer = createFakeServer(serverOptions);
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = server.fetch;
   const prompts: string[] = [];
   let exitCount = 0;
 
   const setup = await testRender(
     <App
       cwd={cwd}
+      root={root}
+      initialEntries={route ? [route] : undefined}
       preferences={store}
       onExit={() => {
         exitCount++;
@@ -76,21 +100,44 @@ export async function renderApp({
     throw new Error(`"${text}" is not on screen`);
   };
 
+  /** Keep letting async work (fetches, streams) land until `check` passes. */
+  const waitFor = async (check: () => boolean, what = "condition") => {
+    const deadline = Date.now() + WAIT_TIMEOUT_MS;
+    while (!check()) {
+      if (Date.now() > deadline) {
+        throw new Error(
+          `Timed out waiting for ${what}. Screen:
+${setup.captureCharFrame()}`,
+        );
+      }
+      await step(() => Bun.sleep(WAIT_STEP_MS));
+    }
+  };
+
+  /** Wait until `text` is on screen. */
+  const waitForText = (text: string) =>
+    waitFor(() => setup.captureCharFrame().includes(text), `"${text}"`);
+
   await settle();
 
   return {
     ...setup,
     store,
     prompts,
+    server,
+    waitFor,
+    waitForText,
     get exitCount() {
       return exitCount;
     },
     settle,
     step,
-    dispose: () =>
-      act(async () => {
+    dispose: async () => {
+      await act(async () => {
         await setup.dispose();
-      }),
+      });
+      globalThis.fetch = realFetch;
+    },
     pressEscape,
     locate,
     frame: () => setup.captureCharFrame(),

@@ -1,10 +1,10 @@
 import { TextAttributes } from "@opentui/core";
-import { useApp, useSession, useTheme } from "../providers";
+import { useApp, usePromptConfig, useTheme } from "../providers";
 
 /** Mode › model on the left, working directory on the right. */
 export function StatusBar() {
   const { colors } = useTheme();
-  const { agent, model } = useSession();
+  const { agent, model } = usePromptConfig();
   const { cwd } = useApp();
 
   return (

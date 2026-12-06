@@ -3,25 +3,29 @@ import type {
   KeyBinding,
   TextareaRenderable,
 } from "@opentui/core";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   COMMANDS,
   type Command,
   findExactCommand,
   useCommandRunner,
 } from "../../commands";
+import { applyMention, type MentionCandidate } from "../../lib/mentions";
 import {
   Layer,
+  useApp,
   useKeyboardLayer,
   useLayerKeys,
-  useSession,
+  usePromptConfig,
   useTheme,
 } from "../../providers";
 import { StatusBar } from "../status-bar";
 import { PromptBorderChars } from "../ui/borders";
 import { type KeyHint, KeyHints } from "../ui/key-hints";
 import { CommandMenu } from "./command-menu";
+import { MentionMenu } from "./mention-menu";
 import { useCommandMenu } from "./use-command-menu";
+import { useFileMentions } from "./use-file-mentions";
 
 const PROMPT_KEY_BINDINGS: KeyBinding[] = [
   { name: "return", action: "submit" },
@@ -40,6 +44,7 @@ const PROMPT_HINTS: readonly KeyHint[] = [
   { keys: "shift+enter", label: "new line" },
   { keys: "tab", label: "switch mode" },
   { keys: "/", label: "commands" },
+  { keys: "@", label: "files" },
 ];
 
 const MENU_HINTS: readonly KeyHint[] = [
@@ -49,19 +54,38 @@ const MENU_HINTS: readonly KeyHint[] = [
   { keys: "esc", label: "close" },
 ];
 
+const MENTION_HINTS: readonly KeyHint[] = [
+  { keys: "↑↓", label: "select" },
+  { keys: "enter", label: "insert" },
+  { keys: "esc", label: "close" },
+];
+
 type InputBarProps = {
   onSubmit: (text: string) => void;
   disabled?: boolean;
+  /**
+   * Replaces the key hints under the prompt, e.g. with a spinner while a
+   * reply streams. The exit confirmation still takes precedence.
+   */
+  activity?: ReactNode;
 };
 
-export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
+export function InputBar({
+  onSubmit,
+  disabled = false,
+  activity,
+}: InputBarProps) {
   const textareaRef = useRef<TextareaRenderable>(null);
   const containerRef = useRef<BoxRenderable>(null);
   const { colors } = useTheme();
-  const { agent, cycleAgent } = useSession();
+  const { agent, cycleAgent } = usePromptConfig();
+  const { root } = useApp();
   const { isTopLayer, setInterruptResponder } = useKeyboardLayer();
   const runCommand = useCommandRunner();
   const menu = useCommandMenu();
+  const mentions = useFileMentions(root);
+  // The command menu wins when both could open (e.g. "/@x").
+  const showMentions = mentions.isOpen && !menu.isOpen;
   const exitConfirm = useExitConfirm();
   const accent = colors[agent.colorKey];
 
@@ -73,8 +97,30 @@ export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
       textarea?.insertText(text);
     }
     menu.handleTextChange(text);
+    mentions.sync(text, text.length);
   };
   const clearPrompt = () => setPrompt("");
+
+  const syncFromTextarea = () => {
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      return;
+    }
+    menu.handleTextChange(textarea.plainText);
+    mentions.sync(textarea.plainText, textarea.cursorOffset);
+  };
+
+  const insertMention = (candidate: MentionCandidate) => {
+    const textarea = textareaRef.current;
+    if (!textarea || !mentions.mention) {
+      return;
+    }
+    const next = applyMention(textarea.plainText, mentions.mention, candidate);
+    textarea.replaceText(next.text);
+    textarea.cursorOffset = next.cursor;
+    menu.handleTextChange(next.text);
+    mentions.sync(next.text, next.cursor);
+  };
 
   // The menu opens upwards; never let it grow past the top of the screen.
   // screenY comes from the last layout, which is current by the time the
@@ -100,6 +146,12 @@ export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
     if (menu.isOpen) {
       if (menu.selectedCommand) {
         executeCommand(menu.selectedCommand);
+      }
+      return;
+    }
+    if (showMentions) {
+      if (mentions.selectedCandidate) {
+        insertMention(mentions.selectedCandidate);
       }
       return;
     }
@@ -136,6 +188,13 @@ export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
     // Keep the menu open on "/name" so Enter runs it; argument-taking
     // commands get a trailing space to start typing arguments.
     setPrompt(action ? `/${name}` : `/${name} `);
+    return true;
+  });
+  useLayerKeys(Layer.Mention, (key) => {
+    if (key.name !== "tab" || !mentions.selectedCandidate) {
+      return false;
+    }
+    insertMention(mentions.selectedCandidate);
     return true;
   });
 
@@ -195,19 +254,38 @@ export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
               />
             </box>
           )}
+          {showMentions && (
+            <box
+              position="absolute"
+              bottom="100%"
+              left={0}
+              width="100%"
+              backgroundColor={colors.surface}
+              zIndex={10}
+            >
+              <MentionMenu
+                candidates={mentions.candidates}
+                selection={mentions.selection}
+                onExecute={insertMention}
+                maxVisibleItems={menuRows}
+              />
+            </box>
+          )}
           <textarea
             ref={textareaRef}
             focused={
-              !disabled && (isTopLayer(Layer.Base) || isTopLayer(Layer.Command))
+              !disabled &&
+              (isTopLayer(Layer.Base) ||
+                isTopLayer(Layer.Command) ||
+                isTopLayer(Layer.Mention))
             }
             keyBindings={PROMPT_KEY_BINDINGS}
             placeholder={PLACEHOLDER}
             textColor={colors.text}
             focusedTextColor={colors.text}
             cursorColor={accent}
-            onContentChange={() =>
-              menu.handleTextChange(textareaRef.current?.plainText ?? "")
-            }
+            onContentChange={syncFromTextarea}
+            onCursorChange={syncFromTextarea}
             onSubmit={handleSubmit}
           />
           <StatusBar />
@@ -218,8 +296,12 @@ export function InputBar({ onSubmit, disabled = false }: InputBarProps) {
           <text selectable={false} fg={colors.error}>
             Press ctrl+c again to exit
           </text>
+        ) : menu.isOpen ? (
+          <KeyHints hints={MENU_HINTS} />
+        ) : showMentions ? (
+          <KeyHints hints={MENTION_HINTS} />
         ) : (
-          <KeyHints hints={menu.isOpen ? MENU_HINTS : PROMPT_HINTS} />
+          (activity ?? <KeyHints hints={PROMPT_HINTS} />)
         )}
       </box>
     </box>

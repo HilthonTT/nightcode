@@ -1,6 +1,6 @@
 import type {
   DialogContextValue,
-  SessionContextValue,
+  PromptConfigContextValue,
   ToastContextValue,
 } from "../providers";
 
@@ -9,7 +9,10 @@ export type CommandContext = {
   exit: () => void;
   toast: ToastContextValue;
   dialog: DialogContextValue;
-  session: SessionContextValue;
+  promptConfig: PromptConfigContextValue;
+  navigate: (path: string) => void;
+  /** Current route, e.g. `/` or `/sessions/abc`. */
+  pathname: string;
 };
 
 export type Command = {
@@ -18,7 +21,8 @@ export type Command = {
   description: string;
   /**
    * Runs the command. Commands without an action are inserted into the prompt
-   * as `/name ` so the user can type arguments.
+   * as `/name ` so the user can type arguments. A thrown error or rejected
+   * promise is shown as an error toast.
    */
   action?: (ctx: CommandContext) => void | Promise<void>;
 };

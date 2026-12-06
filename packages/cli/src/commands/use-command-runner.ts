@@ -1,4 +1,5 @@
-import { useApp, useDialog, useSession, useToast } from "../providers";
+import { useLocation, useNavigate } from "react-router";
+import { useApp, useDialog, usePromptConfig, useToast } from "../providers";
 import type { Command } from "./types";
 
 /**
@@ -10,7 +11,9 @@ export function useCommandRunner(): (command: Command) => void {
   const { exit } = useApp();
   const toast = useToast();
   const dialog = useDialog();
-  const session = useSession();
+  const promptConfig = usePromptConfig();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   const reportFailure = (command: Command, error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error);
@@ -22,7 +25,14 @@ export function useCommandRunner(): (command: Command) => void {
 
   return (command) => {
     try {
-      const result = command.action?.({ exit, toast, dialog, session });
+      const result = command.action?.({
+        exit,
+        toast,
+        dialog,
+        promptConfig,
+        navigate: (path) => void navigate(path),
+        pathname,
+      });
       if (result instanceof Promise) {
         result.catch((error: unknown) => reportFailure(command, error));
       }

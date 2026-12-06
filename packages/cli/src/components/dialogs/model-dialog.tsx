@@ -1,5 +1,5 @@
 import { MODELS } from "../../config/models";
-import { useSession, useToast } from "../../providers";
+import { usePromptConfig, useToast } from "../../providers";
 import { OptionDialog } from "./option-dialog";
 
 const OPTIONS = MODELS.map((model) => ({
@@ -10,7 +10,7 @@ const OPTIONS = MODELS.map((model) => ({
 }));
 
 export function ModelDialog() {
-  const { model, setModel } = useSession();
+  const { model, setModel } = usePromptConfig();
   const toast = useToast();
 
   return (

@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { findTheme, THEMES } from "../src/theme";
+import { fakeSession } from "./fake-server";
 import { renderApp } from "./helpers";
 
 type App = Awaited<ReturnType<typeof renderApp>>;
@@ -251,33 +255,160 @@ describe("theme dialog hover", () => {
 });
 
 describe("conversation", () => {
-  test("a prompt switches to the transcript with a one-time notice", async () => {
+  test("a prompt creates a session and streams the reply", async () => {
     const app = await start();
-    await app.step(() => app.mockInput.typeText("first question"));
+    await app.step(() => app.mockInput.typeText("Fix the login bug"));
     await app.step(() => app.mockInput.pressEnter());
-    let frame = app.frame();
-    expect(frame).toContain("first question");
-    expect(frame).toContain("Build · opus-5-5");
-    expect(frame).toContain("No agent is connected yet");
-    expect(frame).toContain("/new start over");
+    await app.waitForText("Hello from the agent");
 
-    await app.step(() => app.mockInput.typeText("second question"));
-    await app.step(() => app.mockInput.pressEnter());
-    frame = app.frame();
-    expect(frame).toContain("second question");
-    expect(frame.split("No agent is connected yet")).toHaveLength(2);
+    const frame = app.frame();
+    expect(frame).toContain("Fix the login bug");
+    expect(frame).toContain("Build › opus-5-5 › 1.2s");
+    expect(frame).toContain("/new start over");
+    expect(app.prompts).toEqual(["Fix the login bug"]);
+
+    const [create, chat] = app.server.requests;
+    expect(create).toMatchObject({
+      method: "POST",
+      path: "/sessions",
+      body: { title: "Fix the login bug" },
+    });
+    expect(chat).toMatchObject({
+      method: "POST",
+      path: "/chat",
+      body: { mode: "BUILD", model: "claude-opus-5-5" },
+    });
   });
 
-  test("/new clears the conversation", async () => {
+  test("follow-up prompts use the current mode and model", async () => {
     const app = await start();
+    await app.step(() => app.mockInput.typeText("first"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Hello from the agent");
+
+    await app.step(() => app.mockInput.pressTab());
+    await app.step(() => app.mockInput.typeText("second"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitFor(
+      () => app.server.requests.filter((r) => r.path === "/chat").length === 2,
+      "second chat request",
+    );
+    const lastChat = app.server.requests.at(-1)!;
+    expect(lastChat.body).toMatchObject({ mode: "PLAN" });
+    await app.waitForText("Plan › opus-5-5 › 1.2s");
+  });
+
+  test("shows a spinner while the reply streams, and esc stops it", async () => {
+    const app = await start({ server: { holdReplies: true } });
+    await app.step(() => app.mockInput.typeText("long task"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("esc interrupt");
+    await app.pressEscape();
+    await app.waitFor(
+      () => !app.frame().includes("esc interrupt"),
+      "the reply to stop",
+    );
+    expect(app.frame()).toContain("enter send");
+  });
+
+  test("a failed session goes back home with an error", async () => {
+    const app = await start({
+      server: { createError: "Database unavailable" },
+    });
     await app.step(() => app.mockInput.typeText("hello"));
     await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Database unavailable");
+    expect(app.frame()).toContain("Your AI coding agent");
+  });
+
+  test("/new goes back to the home screen", async () => {
+    const app = await start();
     await app.step(() => app.mockInput.typeText("/new"));
     await app.step(() => app.mockInput.pressEnter());
-    const frame = app.frame();
-    expect(frame).toContain("Started a new conversation");
-    expect(frame).not.toContain("No agent is connected yet");
-    expect(frame).toContain("Your AI coding agent");
+    expect(app.frame()).toContain("Already in a new conversation");
+
+    await app.step(() => app.mockInput.typeText("hello"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Hello from the agent");
+    await app.step(() => app.mockInput.typeText("/new"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Your AI coding agent");
+    expect(app.frame()).not.toContain("Hello from the agent");
+  });
+});
+
+describe("sessions", () => {
+  const pastSession = fakeSession("past-1", "Refactor auth", [
+    {
+      id: "u1",
+      role: "user",
+      parts: [{ type: "text", text: "Refactor the auth module" }],
+      metadata: { mode: "PLAN", model: "claude-sonnet-5-5" },
+    },
+    {
+      id: "a1",
+      role: "assistant",
+      parts: [{ type: "text", text: "Here is the plan" }],
+      metadata: { mode: "PLAN", model: "claude-sonnet-5-5", durationMs: 4000 },
+    },
+  ]);
+
+  test("/sessions lists past sessions and opens one", async () => {
+    const app = await start({ server: { sessions: [pastSession] } });
+    await app.step(() => app.mockInput.typeText("/sessions"));
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Refactor auth");
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("Here is the plan");
+    expect(app.frame()).toContain("Refactor the auth module");
+    expect(app.frame()).toContain("Plan › sonnet-5-5 › 4s");
+  });
+
+  test("an unknown session goes home with an error", async () => {
+    const app = await start({ route: "/sessions/missing" });
+    await app.waitForText("Session not found");
+    expect(app.frame()).toContain("Your AI coding agent");
+  });
+});
+
+describe("file mentions", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "nightcode-mentions-"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "app.tsx"), "");
+    writeFileSync(join(root, "README.md"), "");
+  });
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  test("@ lists files and Enter inserts the selected path", async () => {
+    const app = await start({ root });
+    await app.step(() => app.mockInput.typeText("look at @READ"));
+    await app.waitForText("README.md");
+    expect(app.frame()).toContain("enter insert");
+
+    await app.step(() => app.mockInput.pressEnter());
+    expect(app.frame()).toContain("look at @README.md");
+    expect(app.prompts).toEqual([]);
+  });
+
+  test("folders keep the menu open for the next segment", async () => {
+    const app = await start({ root });
+    await app.step(() => app.mockInput.typeText("@sr"));
+    await app.waitForText("folder");
+    await app.step(() => app.mockInput.pressEnter());
+    await app.waitForText("src/app.tsx");
+  });
+
+  test("escape closes the menu and keeps the text", async () => {
+    const app = await start({ root });
+    await app.step(() => app.mockInput.typeText("@READ"));
+    await app.waitForText("README.md");
+    await app.pressEscape();
+    expect(app.frame()).not.toContain("enter insert");
+    expect(app.frame()).toContain("@READ");
   });
 });
 
@@ -286,7 +417,7 @@ describe("agent mode and model", () => {
     const app = await start();
     await app.step(() => app.mockInput.pressTab());
     expect(app.frame()).toContain("Plan › opus-5-5");
-    expect(app.store.load().agentMode).toBe("plan");
+    expect(app.store.load().agentMode).toBe("PLAN");
 
     await app.step(() => app.mockInput.pressTab());
     expect(app.frame()).toContain("Build › opus-5-5");

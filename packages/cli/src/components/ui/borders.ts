@@ -25,3 +25,9 @@ export const PromptBorderChars: BorderCharacters = {
   ...SplitBorderChars,
   bottomLeft: "╹",
 };
+
+/** A thin vertical rule, used beside reasoning and tool activity. */
+export const ThinBorderChars: BorderCharacters = {
+  ...EmptyBorder,
+  vertical: "│",
+};

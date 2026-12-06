@@ -15,6 +15,7 @@ import {
 export const Layer = {
   Base: "base",
   Command: "command",
+  Mention: "mention",
   Dialog: "dialog",
 } as const;
 

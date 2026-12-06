@@ -1,5 +1,5 @@
 import { AGENT_MODES, type AgentMode } from "../../config/agents";
-import { useSession, useTheme, useToast } from "../../providers";
+import { usePromptConfig, useTheme, useToast } from "../../providers";
 import { OptionDialog } from "./option-dialog";
 
 const OPTIONS = AGENT_MODES.map((mode) => ({
@@ -10,7 +10,7 @@ const OPTIONS = AGENT_MODES.map((mode) => ({
 }));
 
 export function AgentDialog() {
-  const { agent, setAgent } = useSession();
+  const { agent, setAgent } = usePromptConfig();
   const { colors } = useTheme();
   const toast = useToast();
 

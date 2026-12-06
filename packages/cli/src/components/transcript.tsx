@@ -1,57 +1,48 @@
-import { TextAttributes } from "@opentui/core";
-import { type SessionMessage, useSession, useTheme } from "../providers";
-import { SplitBorderChars } from "./ui/borders";
+import type { ReactNode } from "react";
+import { agentModeOf } from "../config/agents";
+import { modelLabel } from "../config/models";
+import type { Message } from "../hooks/use-chat";
+import { BotMessage, ErrorMessage, UserMessage } from "./messages";
+
+type TranscriptProps = {
+  messages: readonly Message[];
+  error?: string;
+  /** Extra content after the messages, e.g. a pending prompt. */
+  children?: ReactNode;
+};
 
 /** The conversation so far, newest at the bottom and kept in view. */
-export function Transcript() {
-  const { messages } = useSession();
-
+export function Transcript({ messages, error, children }: TranscriptProps) {
   return (
     <scrollbox flexGrow={1} stickyScroll stickyStart="bottom" paddingX={2}>
       <box flexDirection="column" gap={1} paddingY={1}>
         {messages.map((message) => (
-          <MessageView key={message.id} message={message} />
+          <ChatMessage key={message.id} message={message} />
         ))}
+        {children}
+        {error && <ErrorMessage message={error} />}
       </box>
     </scrollbox>
   );
 }
 
-function MessageView({ message }: { message: SessionMessage }) {
-  const { colors } = useTheme();
+function ChatMessage({ message }: { message: Message }) {
+  const agent = agentModeOf(message.metadata?.mode);
 
-  if (message.kind === "notice") {
-    return (
-      <box flexDirection="row" gap={1} paddingLeft={1}>
-        <text fg={colors.info}>●</text>
-        <text fg={colors.textMuted} wrapMode="word" flexShrink={1}>
-          {message.text}
-        </text>
-      </box>
-    );
+  if (message.role === "user") {
+    const text = message.parts
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("");
+    return <UserMessage text={text} agent={agent} />;
   }
 
-  const accent = colors[message.agent.colorKey];
   return (
-    <box
-      border={["left"]}
-      borderColor={accent}
-      customBorderChars={SplitBorderChars}
-    >
-      <box
-        backgroundColor={colors.surface}
-        paddingX={2}
-        paddingY={1}
-        flexDirection="column"
-        gap={1}
-      >
-        <text fg={colors.text} wrapMode="word">
-          {message.text}
-        </text>
-        <text fg={colors.textMuted} attributes={TextAttributes.DIM}>
-          {message.agent.label} · {message.model.label}
-        </text>
-      </box>
-    </box>
+    <BotMessage
+      parts={message.parts}
+      agent={agent}
+      model={modelLabel(message.metadata?.model)}
+      durationMs={message.metadata?.durationMs}
+    />
   );
 }

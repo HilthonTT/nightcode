@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SUPPORTED_CHAT_MODELS } from "@nightcode/shared";
 import {
   COMMANDS,
   filterCommands,
@@ -9,9 +16,20 @@ import {
   getCommandQuery,
   matchCommands,
 } from "../src/commands";
-import { AGENT_MODES, nextAgentMode } from "../src/config/agents";
-import { DEFAULT_MODEL } from "../src/config/models";
+import { formatToolName } from "../src/components/messages/bot-message";
+import {
+  AGENT_MODES,
+  agentModeOf,
+  findAgentMode,
+  nextAgentMode,
+} from "../src/config/agents";
+import { DEFAULT_MODEL, MODELS, modelLabel } from "../src/config/models";
 import { clampIndex } from "../src/lib/list-navigation";
+import {
+  applyMention,
+  findActiveMention,
+  getMentionCandidates,
+} from "../src/lib/mentions";
 import { displayPath } from "../src/lib/paths";
 import {
   createFilePreferencesStore,
@@ -180,6 +198,106 @@ describe("config", () => {
   test("the default model is Opus 5.5", () => {
     expect(DEFAULT_MODEL.id).toBe("claude-opus-5-5");
     expect(DEFAULT_MODEL.label).toBe("opus-5-5");
+  });
+
+  test("every model the server supports can be picked", () => {
+    expect(MODELS.map((m) => m.id)).toEqual(
+      SUPPORTED_CHAT_MODELS.map((m) => m.id),
+    );
+    expect(modelLabel("claude-haiku-5-5")).toBe("haiku-5-5");
+    expect(modelLabel("retired-model")).toBe("retired-model");
+  });
+
+  test("agent modes match the server's ids, case-insensitively", () => {
+    expect(AGENT_MODES.map((m) => m.id)).toEqual(["BUILD", "PLAN"]);
+    expect(findAgentMode("plan")?.label).toBe("Plan");
+    expect(agentModeOf(undefined).label).toBe("Build");
+  });
+
+  test("tool names read as words", () => {
+    expect(formatToolName("readFile")).toBe("Read file");
+    expect(formatToolName("bash")).toBe("Bash");
+  });
+});
+
+describe("findActiveMention", () => {
+  test("finds the mention under the cursor", () => {
+    expect(findActiveMention("see @src/ap", 11)).toEqual({
+      start: 4,
+      end: 11,
+      query: "src/ap",
+    });
+    expect(findActiveMention("@", 1)).toEqual({ start: 0, end: 1, query: "" });
+  });
+
+  test("ignores email addresses and a cursor outside the mention", () => {
+    expect(findActiveMention("mail me@example.com", 19)).toBeNull();
+    expect(findActiveMention("@src and more", 13)).toBeNull();
+    expect(findActiveMention("no mention", 5)).toBeNull();
+  });
+});
+
+describe("applyMention", () => {
+  test("files get a trailing space, folders keep the cursor inside", () => {
+    const mention = { start: 4, end: 7, query: "RE" };
+    expect(
+      applyMention("see @RE", mention, { path: "README.md", kind: "file" }),
+    ).toEqual({ text: "see @README.md ", cursor: 15 });
+    expect(
+      applyMention(
+        "see @sr later",
+        { start: 4, end: 7, query: "sr" },
+        {
+          path: "src/",
+          kind: "directory",
+        },
+      ),
+    ).toEqual({ text: "see @src/ later", cursor: 9 });
+  });
+});
+
+describe("getMentionCandidates", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "nightcode-candidates-"));
+    mkdirSync(join(root, "src", "components"), { recursive: true });
+    mkdirSync(join(root, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(root, "src", "app.tsx"), "");
+    writeFileSync(join(root, "src", "components", "button.tsx"), "");
+    writeFileSync(join(root, "node_modules", "pkg", "button.js"), "");
+    writeFileSync(join(root, ".env"), "");
+    writeFileSync(join(root, "README.md"), "");
+  });
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  test("lists a directory with folders first, hiding dotfiles", async () => {
+    expect(await getMentionCandidates("", root)).toEqual([
+      { path: "node_modules/", kind: "directory" },
+      { path: "src/", kind: "directory" },
+      { path: "README.md", kind: "file" },
+    ]);
+    expect(await getMentionCandidates(".e", root)).toEqual([
+      { path: ".env", kind: "file" },
+    ]);
+  });
+
+  test("completes inside a folder", async () => {
+    expect(await getMentionCandidates("src/c", root)).toEqual([
+      { path: "src/components/", kind: "directory" },
+    ]);
+  });
+
+  test("falls back to a recursive search, skipping node_modules", async () => {
+    expect(await getMentionCandidates("butt", root)).toEqual([
+      { path: "src/components/button.tsx", kind: "file" },
+    ]);
+  });
+
+  test("never leaves the project", async () => {
+    expect(await getMentionCandidates("../", root)).toEqual([]);
+    expect(await getMentionCandidates("/etc", root)).toEqual([]);
   });
 });
 

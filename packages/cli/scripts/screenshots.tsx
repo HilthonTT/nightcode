@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type CapturedFrame, type RGBA, TextAttributes } from "@opentui/core";
 import type { Preferences } from "../src/lib/preferences";
+import { type FakeServerOptions, fakeSession } from "../test/fake-server";
 import { renderApp } from "../test/helpers";
 
 (
@@ -35,8 +36,29 @@ type Shot = {
   name: string;
   title: string;
   preferences?: Preferences;
+  server?: FakeServerOptions;
+  /** Use the demo project folder for @mentions. */
+  demoProject?: boolean;
   drive: (app: App) => Promise<void>;
 };
+
+/** A small project tree for the @mention screenshot. */
+function createDemoProject(dir: string): string {
+  const root = join(dir, "demo-project");
+  for (const folder of ["src/components", "src/routes", "test"]) {
+    mkdirSync(join(root, folder), { recursive: true });
+  }
+  for (const file of [
+    "src/app.tsx",
+    "src/auth.ts",
+    "src/settings.tsx",
+    "package.json",
+    "README.md",
+  ]) {
+    writeFileSync(join(root, file), "");
+  }
+  return root;
+}
 
 const SHOTS: Shot[] = [
   {
@@ -63,16 +85,20 @@ const SHOTS: Shot[] = [
   {
     name: "04-conversation",
     title: "Conversation in Build and Plan mode",
+    server: {
+      reasoning:
+        "The settings page already reads the theme from context, so the toggle only needs to write it.",
+      reply:
+        "Added a Dark mode switch to src/settings.tsx. It saves the choice to localStorage and applies it on load, so the page no longer flashes light first.",
+    },
     drive: async (app) => {
       await app.step(() =>
         app.mockInput.typeText("Add a dark mode toggle to the settings page"),
       );
       await app.step(() => app.mockInput.pressEnter());
+      await app.waitForText("Build › opus-5-5 › 1.2s");
       await app.step(() => app.mockInput.pressTab());
-      await app.step(() =>
-        app.mockInput.typeText("Plan the migration from SQLite to Postgres"),
-      );
-      await app.step(() => app.mockInput.pressEnter());
+      await app.step(() => app.mockInput.typeText("Now plan the tests for it"));
     },
   },
   {
@@ -123,6 +149,35 @@ const SHOTS: Shot[] = [
     preferences: { themeName: "Gruvbox Dark" },
     drive: async (app) => {
       await app.step(() => app.mockInput.pressCtrlC());
+    },
+  },
+  {
+    name: "10-file-mentions",
+    title: "Mentioning files with @",
+    preferences: { themeName: "Tokyo Night" },
+    demoProject: true,
+    drive: async (app) => {
+      await app.step(() => app.mockInput.typeText("Explain @src/"));
+      await app.waitForText("settings.tsx");
+      await app.step(() => app.mockInput.pressArrow("down"));
+    },
+  },
+  {
+    name: "11-sessions",
+    title: "Reopening a past session",
+    preferences: { themeName: "Catppuccin Mocha" },
+    server: {
+      sessions: [
+        fakeSession("s3", "Add a dark mode toggle to the settings page"),
+        fakeSession("s2", "Why does the login redirect loop?"),
+        fakeSession("s1", "Migrate the database to Postgres"),
+      ],
+    },
+    drive: async (app) => {
+      await app.step(() => app.mockInput.typeText("/sessions"));
+      await app.step(() => app.mockInput.pressEnter());
+      await app.waitForText("redirect loop");
+      await app.step(() => app.mockInput.pressArrow("down"));
     },
   },
 ];
@@ -229,6 +284,8 @@ try {
       width: COLS,
       height: ROWS,
       preferences: shot.preferences,
+      server: shot.server,
+      root: shot.demoProject ? createDemoProject(workDir) : undefined,
     });
     await shot.drive(app);
     const html = frameToHtml(app.captureSpans());
